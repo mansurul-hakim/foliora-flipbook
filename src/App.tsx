@@ -1,0 +1,262 @@
+import { FileUp, Search } from 'lucide-react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { BookshelfView } from './components/BookshelfView';
+import { Header } from './components/Header';
+import {
+  DEFAULT_PREFERENCES,
+  deleteBook,
+  getAllBooks,
+  getPreferences,
+  savePreferences,
+} from './db/database';
+import type { BookRecord, ShelfTheme } from './types/book';
+
+const BookUploadModal = lazy(() =>
+  import('./components/BookUploadModal').then((m) => ({
+    default: m.BookUploadModal,
+  }))
+);
+const BookDetailsModal = lazy(() =>
+  import('./components/BookDetailsModal').then((m) => ({
+    default: m.BookDetailsModal,
+  }))
+);
+
+export function App() {
+  const [books, setBooks] = useState<BookRecord[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [theme, setTheme] = useState<ShelfTheme>(DEFAULT_PREFERENCES.theme);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Modal states
+  const [isUploadOpen, setIsUploadOpen] = useState(false);
+  const [droppedFile, setDroppedFile] = useState<File | null>(null);
+  const [activeBook, setActiveBook] = useState<BookRecord | null>(null);
+  const [isGlobalDragging, setIsGlobalDragging] = useState(false);
+
+  // Hydrate library books & saved theme from IndexedDB on startup
+  useEffect(() => {
+    let mounted = true;
+
+    async function hydrate() {
+      try {
+        const [savedBooks, prefs] = await Promise.all([
+          getAllBooks(),
+          getPreferences(),
+        ]);
+        if (!mounted) return;
+        setBooks(savedBooks);
+        setTheme(prefs.theme);
+        document.documentElement.setAttribute('data-theme', prefs.theme);
+      } catch (err) {
+        console.error('Failed to load local library:', err);
+      } finally {
+        if (mounted) setIsLoading(false);
+      }
+    }
+
+    void hydrate();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  // Sync theme attribute to <html> and persist in IndexedDB
+  function handleThemeChange(nextTheme: ShelfTheme) {
+    setTheme(nextTheme);
+    document.documentElement.setAttribute('data-theme', nextTheme);
+    void savePreferences({ theme: nextTheme });
+  }
+
+  // Global drag-and-drop PDF support anywhere on the shelf page
+  useEffect(() => {
+    let dragCounter = 0;
+
+    function onDragEnter(e: DragEvent) {
+      if (!e.dataTransfer?.types.includes('Files')) return;
+      e.preventDefault();
+      dragCounter++;
+      setIsGlobalDragging(true);
+    }
+
+    function onDragOver(e: DragEvent) {
+      if (!e.dataTransfer?.types.includes('Files')) return;
+      e.preventDefault();
+    }
+
+    function onDragLeave(e: DragEvent) {
+      e.preventDefault();
+      dragCounter = Math.max(0, dragCounter - 1);
+      if (dragCounter === 0) setIsGlobalDragging(false);
+    }
+
+    function onDrop(e: DragEvent) {
+      e.preventDefault();
+      dragCounter = 0;
+      setIsGlobalDragging(false);
+      const file = e.dataTransfer?.files?.[0];
+      if (
+        file &&
+        (file.type === 'application/pdf' ||
+          file.name.toLowerCase().endsWith('.pdf'))
+      ) {
+        setDroppedFile(file);
+        setIsUploadOpen(true);
+      }
+    }
+
+    window.addEventListener('dragenter', onDragEnter);
+    window.addEventListener('dragover', onDragOver);
+    window.addEventListener('dragleave', onDragLeave);
+    window.addEventListener('drop', onDrop);
+
+    return () => {
+      window.removeEventListener('dragenter', onDragEnter);
+      window.removeEventListener('dragover', onDragOver);
+      window.removeEventListener('dragleave', onDragLeave);
+      window.removeEventListener('drop', onDrop);
+    };
+  }, []);
+
+  const totalBytes = useMemo(
+    () => books.reduce((sum, b) => sum + (b.fileSize || 0), 0),
+    [books]
+  );
+
+  const filteredBooks = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return books;
+    return books.filter(
+      (b) =>
+        b.title.toLowerCase().includes(q) ||
+        b.author.toLowerCase().includes(q) ||
+        b.fileName.toLowerCase().includes(q)
+    );
+  }, [books, searchQuery]);
+
+  function handleBookSaved(newBook: BookRecord) {
+    setBooks((prev) => [newBook, ...prev]);
+    setIsUploadOpen(false);
+    setDroppedFile(null);
+  }
+
+  function handleBookUpdated(updated: BookRecord) {
+    setBooks((prev) =>
+      prev.map((b) => (b.id === updated.id ? updated : b))
+    );
+    setActiveBook((curr) => (curr?.id === updated.id ? updated : curr));
+  }
+
+  async function handleDeleteBook(book: BookRecord) {
+    const confirmed = window.confirm(
+      `Remove "${book.title}" from your local bookshelf?`
+    );
+    if (!confirmed) return;
+
+    await deleteBook(book.id);
+    setBooks((prev) => prev.filter((b) => b.id !== book.id));
+    setActiveBook((curr) => (curr?.id === book.id ? null : curr));
+  }
+
+  return (
+    <div className="app-shell">
+      <Header
+        bookCount={books.length}
+        totalBytes={totalBytes}
+        theme={theme}
+        onThemeChange={handleThemeChange}
+        onAddBookClick={() => {
+          setDroppedFile(null);
+          setIsUploadOpen(true);
+        }}
+      />
+
+      <main className="library-main">
+        <div className="library-toolbar">
+          <div>
+            <h1 className="library-heading">Personal Library</h1>
+            <p className="library-subtitle">
+              Drop any PDF to scan its cover and Table of Contents—saved
+              instantly in your browser.
+            </p>
+          </div>
+
+          {books.length > 0 && (
+            <div className="search-box">
+              <Search size={15} />
+              <input
+                id="library-search-input"
+                type="search"
+                className="text-input search-input"
+                placeholder="Filter by book name or author…"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                aria-label="Filter library books"
+              />
+            </div>
+          )}
+        </div>
+
+        {isLoading ? (
+          <section className="bookcase-frame" aria-busy="true">
+            <div className="shelf-row">
+              <div className="empty-shelf">
+                <p className="empty-desc">Opening your personal library…</p>
+              </div>
+              <div className="shelf-plank" aria-hidden="true" />
+            </div>
+          </section>
+        ) : (
+          <BookshelfView
+            books={filteredBooks}
+            searchQuery={searchQuery}
+            onSelectBook={(book) => setActiveBook(book)}
+            onDeleteBook={(book) => void handleDeleteBook(book)}
+            onUploadClick={() => {
+              setDroppedFile(null);
+              setIsUploadOpen(true);
+            }}
+          />
+        )}
+      </main>
+
+      {isGlobalDragging && !isUploadOpen && (
+        <div className="drag-overlay" aria-hidden="true">
+          <div className="drag-overlay-card">
+            <div className="empty-icon-circle">
+              <FileUp size={28} />
+            </div>
+            <h2 className="empty-title">Drop PDF onto your bookshelf</h2>
+            <p className="empty-desc">
+              Release to scan cover &amp; Table of Contents automatically.
+            </p>
+          </div>
+        </div>
+      )}
+
+      <Suspense fallback={null}>
+        {isUploadOpen && (
+          <BookUploadModal
+            initialFile={droppedFile}
+            onClose={() => {
+              setIsUploadOpen(false);
+              setDroppedFile(null);
+            }}
+            onBookSaved={handleBookSaved}
+          />
+        )}
+
+        {activeBook && (
+          <BookDetailsModal
+            book={activeBook}
+            onClose={() => setActiveBook(null)}
+            onBookUpdated={handleBookUpdated}
+            onDeleteBook={(book) => void handleDeleteBook(book)}
+          />
+        )}
+      </Suspense>
+    </div>
+  );
+}
+
+export default App;

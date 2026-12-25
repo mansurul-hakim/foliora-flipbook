@@ -1,0 +1,96 @@
+import { BookOpen, HardDrive, Plus } from 'lucide-react';
+import type { ShelfTheme } from '../types/book';
+import { formatFileSize } from '../utils/format';
+
+interface HeaderProps {
+  bookCount: number;
+  totalBytes: number;
+  theme: ShelfTheme;
+  onThemeChange: (theme: ShelfTheme) => void;
+  onAddBookClick: () => void;
+}
+
+const THEME_OPTIONS: Array<{
+  id: ShelfTheme;
+  label: string;
+  swatchClass: string;
+}> = [
+  { id: 'warm-wooden', label: 'Warm Wood', swatchClass: 'swatch-warm' },
+  { id: 'modern-minimal', label: 'Minimal', swatchClass: 'swatch-minimal' },
+  { id: 'dark-walnut', label: 'Dark Walnut', swatchClass: 'swatch-dark' },
+];
+
+export function Header({
+  bookCount,
+  totalBytes,
+  theme,
+  onThemeChange,
+  onAddBookClick,
+}: HeaderProps) {
+  return (
+    <header className="site-header">
+      <div className="header-inner">
+        <div className="brand-group">
+          <div className="brand-crest" aria-hidden="true">
+            <BookOpen size={20} strokeWidth={1.9} />
+          </div>
+          <div>
+            <p className="brand-title">Foliora</p>
+            <div className="brand-meta">
+              <span>
+                {bookCount} {bookCount === 1 ? 'Book' : 'Books'}
+              </span>
+              {totalBytes > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>{formatFileSize(totalBytes)} local</span>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="header-actions">
+          <div
+            className="theme-switcher"
+            role="group"
+            aria-label="Bookshelf theme"
+          >
+            {THEME_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                id={`theme-btn-${opt.id}`}
+                type="button"
+                className="theme-btn"
+                aria-pressed={theme === opt.id}
+                title={`${opt.label} theme`}
+                onClick={() => onThemeChange(opt.id)}
+              >
+                <span className={`theme-swatch ${opt.swatchClass}`} />
+                <span className="theme-label">{opt.label}</span>
+              </button>
+            ))}
+          </div>
+
+          <div
+            className="sync-status-chip"
+            title="Saved locally in IndexedDB. Google Drive sync (drive.file) arrives in Phase 5."
+          >
+            <HardDrive size={14} />
+            <span>Local Shelf</span>
+          </div>
+
+          <button
+            id="btn-add-pdf"
+            type="button"
+            className="btn btn-primary"
+            onClick={onAddBookClick}
+          >
+            <Plus size={16} strokeWidth={2.4} />
+            <span>Add PDF</span>
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+}
