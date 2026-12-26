@@ -59,7 +59,7 @@
   - IndexedDB (`Dexie.js`) schema & CRUD repository layer.
   - `pdfjs-dist` Web Worker pipeline: PDF upload, cover thumbnail rendering, title extraction, native outline + heuristic TOC scanner, and manual TOC/title editing.
   - Responsive Phase 1 library shelf UI with persistent storage across refreshes.
-- [ ] **Phase 2: Interactive 3D Bookshelf & Book Opening Transition**
+- [x] **Phase 2: Interactive 3D Bookshelf & Book Opening Transition**
   - Modular Three.js 3D wooden bookshelf scene with theme-aware materials (`Warm Classic Wood`, `Modern Minimal`, `Dark Walnut`).
   - Dynamic 3D book meshes (front cover texture, proportional spine thickness, paper edges, hover pull-out, touch/mouse scroll & navigation).
   - Smooth fly-out & cover-open transition animation when clicking a book.

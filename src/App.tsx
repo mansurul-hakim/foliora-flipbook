@@ -1,4 +1,4 @@
-import { FileUp, Search } from 'lucide-react';
+import { Box, FileUp, LayoutGrid, Search } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { BookshelfView } from './components/BookshelfView';
 import { Header } from './components/Header';
@@ -11,6 +11,11 @@ import {
 } from './db/database';
 import type { BookRecord, ShelfTheme } from './types/book';
 
+const Bookshelf3D = lazy(() =>
+  import('./components/Bookshelf3D').then((m) => ({
+    default: m.Bookshelf3D,
+  }))
+);
 const BookUploadModal = lazy(() =>
   import('./components/BookUploadModal').then((m) => ({
     default: m.BookUploadModal,
@@ -26,12 +31,14 @@ export function App() {
   const [books, setBooks] = useState<BookRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [theme, setTheme] = useState<ShelfTheme>(DEFAULT_PREFERENCES.theme);
+  const [shelfMode, setShelfMode] = useState<'3d' | 'grid'>('3d');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Modal states
+  // Modal & transition states
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [droppedFile, setDroppedFile] = useState<File | null>(null);
   const [activeBook, setActiveBook] = useState<BookRecord | null>(null);
+  const [shelfResetSignal, setShelfResetSignal] = useState(0);
   const [isGlobalDragging, setIsGlobalDragging] = useState(false);
 
   // Hydrate library books & saved theme from IndexedDB on startup
@@ -147,6 +154,11 @@ export function App() {
     setActiveBook((curr) => (curr?.id === updated.id ? updated : curr));
   }
 
+  function handleCloseBook() {
+    setActiveBook(null);
+    setShelfResetSignal((n) => n + 1);
+  }
+
   async function handleDeleteBook(book: BookRecord) {
     const confirmed = window.confirm(
       `Remove "${book.title}" from your local bookshelf?`
@@ -156,6 +168,7 @@ export function App() {
     await deleteBook(book.id);
     setBooks((prev) => prev.filter((b) => b.id !== book.id));
     setActiveBook((curr) => (curr?.id === book.id ? null : curr));
+    setShelfResetSignal((n) => n + 1);
   }
 
   return (
@@ -176,23 +189,52 @@ export function App() {
           <div>
             <h1 className="library-heading">Personal Library</h1>
             <p className="library-subtitle">
-              Drop any PDF to scan its cover and Table of Contents—saved
-              instantly in your browser.
+              Drop any PDF to scan its cover and Table of Contents—displayed on
+              your 3D wooden bookshelf.
             </p>
           </div>
 
           {books.length > 0 && (
-            <div className="search-box">
-              <Search size={15} />
-              <input
-                id="library-search-input"
-                type="search"
-                className="text-input search-input"
-                placeholder="Filter by book name or author…"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                aria-label="Filter library books"
-              />
+            <div className="toolbar-controls">
+              <div
+                className="view-mode-switch"
+                role="group"
+                aria-label="Bookshelf view mode"
+              >
+                <button
+                  id="btn-view-3d"
+                  type="button"
+                  className="theme-btn"
+                  aria-pressed={shelfMode === '3d'}
+                  onClick={() => setShelfMode('3d')}
+                >
+                  <Box size={14} />
+                  <span>3D Shelf</span>
+                </button>
+                <button
+                  id="btn-view-grid"
+                  type="button"
+                  className="theme-btn"
+                  aria-pressed={shelfMode === 'grid'}
+                  onClick={() => setShelfMode('grid')}
+                >
+                  <LayoutGrid size={14} />
+                  <span>Classic Grid</span>
+                </button>
+              </div>
+
+              <div className="search-box">
+                <Search size={15} />
+                <input
+                  id="library-search-input"
+                  type="search"
+                  className="text-input search-input"
+                  placeholder="Filter by book name or author…"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  aria-label="Filter library books"
+                />
+              </div>
             </div>
           )}
         </div>
@@ -206,6 +248,33 @@ export function App() {
               <div className="shelf-plank" aria-hidden="true" />
             </div>
           </section>
+        ) : shelfMode === '3d' ? (
+          <Suspense
+            fallback={
+              <section className="bookcase-frame" aria-busy="true">
+                <div className="shelf-row">
+                  <div className="empty-shelf">
+                    <p className="empty-desc">Preparing 3D wooden bookshelf…</p>
+                  </div>
+                  <div className="shelf-plank" aria-hidden="true" />
+                </div>
+              </section>
+            }
+          >
+            <Bookshelf3D
+              books={filteredBooks}
+              theme={theme}
+              searchQuery={searchQuery}
+              resetSignal={shelfResetSignal}
+              onBookOpened={(book) => setActiveBook(book)}
+              onInspectBook={(book) => setActiveBook(book)}
+              onDeleteBook={(book) => void handleDeleteBook(book)}
+              onUploadClick={() => {
+                setDroppedFile(null);
+                setIsUploadOpen(true);
+              }}
+            />
+          </Suspense>
         ) : (
           <BookshelfView
             books={filteredBooks}
@@ -249,7 +318,7 @@ export function App() {
         {activeBook && (
           <BookDetailsModal
             book={activeBook}
-            onClose={() => setActiveBook(null)}
+            onClose={handleCloseBook}
             onBookUpdated={handleBookUpdated}
             onDeleteBook={(book) => void handleDeleteBook(book)}
           />
