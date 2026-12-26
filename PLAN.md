@@ -63,7 +63,7 @@
   - Modular Three.js 3D wooden bookshelf scene with theme-aware materials (`Warm Classic Wood`, `Modern Minimal`, `Dark Walnut`).
   - Dynamic 3D book meshes (front cover texture, proportional spine thickness, paper edges, hover pull-out, touch/mouse scroll & navigation).
   - Smooth fly-out & cover-open transition animation when clicking a book.
-- [ ] **Phase 3: Realistic 3D Flipbook Reader & Focus Mode**
+- [x] **Phase 3: Realistic 3D Flipbook Reader & Focus Mode**
   - Curved 3D open-book mesh with realistic page-curl drag/tap/keyboard physics, spine gutter shadows, and page-stack depth.
   - Adaptive Desktop 2-page spread & Mobile/Portrait 1-page curved reader with HiDPI LRU page texture cache.
   - Focus Mode minimal auto-hiding controls, slide-out TOC drawer, and page scrubber.

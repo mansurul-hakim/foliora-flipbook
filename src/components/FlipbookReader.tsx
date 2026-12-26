@@ -1,0 +1,792 @@
+import {
+  ArrowLeft,
+  BookOpen,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Columns2,
+  Flame,
+  ListTree,
+  Pencil,
+  Plus,
+  RectangleVertical,
+  RotateCcw,
+  Sparkles,
+  Trash2,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  getPdfBlob,
+  savePreferences,
+  updateBookMeta,
+} from '../db/database';
+import { PdfBookSession } from '../services/pdfPageRenderer';
+import {
+  FlipbookScene,
+  type FlipbookStateSnapshot,
+  type ReaderLayoutMode,
+} from '../three/FlipbookScene';
+import type { BookRecord, ShelfTheme, TocItem } from '../types/book';
+import { clamp, generateId } from '../utils/format';
+
+interface FlipbookReaderProps {
+  book: BookRecord;
+  theme: ShelfTheme;
+  initialPaperWarmth: number;
+  onClose: () => void;
+  onBookUpdated: (book: BookRecord) => void;
+}
+
+export function FlipbookReader({
+  book,
+  theme,
+  initialPaperWarmth,
+  onClose,
+  onBookUpdated,
+}: FlipbookReaderProps) {
+  const stageRef = useRef<HTMLDivElement>(null);
+  const sceneRef = useRef<FlipbookScene | null>(null);
+  const sessionRef = useRef<PdfBookSession | null>(null);
+  const idleTimerRef = useRef<number | null>(null);
+
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const [readerState, setReaderState] = useState<FlipbookStateSnapshot>({
+    currentPage: clamp(book.lastPage || 1, 1, book.pageCount),
+    leftPage: null,
+    rightPage: clamp(book.lastPage || 1, 1, book.pageCount),
+    pageCount: book.pageCount,
+    layoutMode:
+      typeof window !== 'undefined' && window.innerWidth < 760
+        ? 'single'
+        : 'spread',
+    zoom: 1,
+    isFlipping: false,
+  });
+
+  // Focus Mode auto-hide chrome state
+  const [isChromeIdle, setIsChromeIdle] = useState(false);
+  const [isTocOpen, setIsTocOpen] = useState(false);
+  const [isAmbienceOpen, setIsAmbienceOpen] = useState(false);
+
+  // Reading comfort controls (foundation for Phase 4 full 3D lighting modes)
+  const [paperWarmth, setPaperWarmth] = useState(initialPaperWarmth);
+  const [deskDimness, setDeskDimness] = useState(0.22);
+
+  // Inline TOC / Info Editor inside TOC drawer
+  const [isEditingToc, setIsEditingToc] = useState(false);
+  const [draftTitle, setDraftTitle] = useState(book.title);
+  const [draftAuthor, setDraftAuthor] = useState(book.author);
+  const [draftToc, setDraftToc] = useState<TocItem[]>(book.toc);
+  const [isSavingMeta, setIsSavingMeta] = useState(false);
+
+  const callbacksRef = useRef({ onBookUpdated, onClose });
+  useEffect(() => {
+    callbacksRef.current.onBookUpdated = onBookUpdated;
+    callbacksRef.current.onClose = onClose;
+  }, [onBookUpdated, onClose]);
+
+  const wakeChrome = useCallback(() => {
+    setIsChromeIdle(false);
+    if (idleTimerRef.current !== null) {
+      window.clearTimeout(idleTimerRef.current);
+    }
+    idleTimerRef.current = window.setTimeout(() => {
+      setIsChromeIdle(true);
+    }, 3000);
+  }, []);
+
+  useEffect(() => {
+    idleTimerRef.current = window.setTimeout(() => {
+      setIsChromeIdle(true);
+    }, 3000);
+    return () => {
+      if (idleTimerRef.current !== null) {
+        window.clearTimeout(idleTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Keep chrome visible while any drawer is open
+  const chromeDimmed = isChromeIdle && !isTocOpen && !isAmbienceOpen;
+
+  // Initialize PDF Session + Three.js 3D Flipbook Scene
+  useEffect(() => {
+    let cancelled = false;
+
+    async function mountReader() {
+      try {
+        const blob = await getPdfBlob(book.id);
+        if (cancelled) return;
+        if (!blob) {
+          setLoadError('PDF file was not found in local browser storage.');
+          setIsLoading(false);
+          return;
+        }
+
+        const isMobile = window.innerWidth < 760;
+        const session = new PdfBookSession({
+          maxCacheEntries: isMobile ? 8 : 12,
+          targetWidth: isMobile ? 760 : 1024,
+        });
+        sessionRef.current = session;
+        await session.load(blob);
+
+        if (cancelled || !stageRef.current) {
+          await session.dispose();
+          return;
+        }
+
+        const scene = new FlipbookScene(
+          stageRef.current,
+          book,
+          session,
+          theme,
+          clamp(book.lastPage || 1, 1, session.pageCount || book.pageCount),
+          {
+            onStateChange: (snapshot) => {
+              if (!cancelled) setReaderState(snapshot);
+            },
+            onUserActivity: wakeChrome,
+          }
+        );
+
+        scene.applyReadingComfort(initialPaperWarmth, 0.22);
+        sceneRef.current = scene;
+        setIsLoading(false);
+      } catch (err) {
+        console.error('Failed to open 3D flipbook reader:', err);
+        if (!cancelled) {
+          setLoadError('Could not open this PDF in the 3D reader.');
+          setIsLoading(false);
+        }
+      }
+    }
+
+    void mountReader();
+
+    return () => {
+      cancelled = true;
+      sceneRef.current?.dispose();
+      sceneRef.current = null;
+      const oldSession = sessionRef.current;
+      sessionRef.current = null;
+      if (oldSession) {
+        void oldSession.dispose();
+      }
+    };
+    // Re-initialize only if switching to a different book
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [book.id]);
+
+  // Persist reading progress (`lastPage`) to IndexedDB cleanly on page change
+  useEffect(() => {
+    if (isLoading || readerState.currentPage === book.lastPage) return;
+    const timer = window.setTimeout(() => {
+      void updateBookMeta(book.id, {
+        lastPage: readerState.currentPage,
+      }).then((updated) => {
+        if (updated) callbacksRef.current.onBookUpdated(updated);
+      });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [readerState.currentPage, book.id, book.lastPage, isLoading]);
+
+  // Keyboard navigation (Arrow keys, Space, Escape)
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')
+      ) {
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        if (isTocOpen) {
+          setIsTocOpen(false);
+          return;
+        }
+        if (isAmbienceOpen) {
+          setIsAmbienceOpen(false);
+          return;
+        }
+        callbacksRef.current.onClose();
+        return;
+      }
+
+      if (e.key === 'ArrowRight' || e.key === ' ') {
+        e.preventDefault();
+        wakeChrome();
+        sceneRef.current?.turnNext();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        wakeChrome();
+        sceneRef.current?.turnPrev();
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isTocOpen, isAmbienceOpen, wakeChrome]);
+
+  function handlePaperWarmthChange(nextWarmth: number) {
+    setPaperWarmth(nextWarmth);
+    sceneRef.current?.applyReadingComfort(nextWarmth, deskDimness);
+    void savePreferences({ paperWarmth: nextWarmth });
+  }
+
+  function handleDeskDimnessChange(nextDim: number) {
+    setDeskDimness(nextDim);
+    sceneRef.current?.applyReadingComfort(paperWarmth, nextDim);
+  }
+
+  function handleToggleLayout() {
+    const next: ReaderLayoutMode =
+      readerState.layoutMode === 'spread' ? 'single' : 'spread';
+    sceneRef.current?.setLayoutMode(next);
+  }
+
+  function handleAddTocChapter() {
+    setDraftToc((prev) => [
+      ...prev,
+      {
+        id: generateId(),
+        title: `Chapter ${prev.length + 1}`,
+        page: readerState.currentPage,
+        level: 0,
+      },
+    ]);
+  }
+
+  async function handleSaveTocEdits() {
+    setIsSavingMeta(true);
+    const cleanedToc = draftToc
+      .map((item) => ({
+        ...item,
+        title: item.title.trim(),
+        page: clamp(item.page, 1, readerState.pageCount),
+      }))
+      .filter((item) => item.title.length > 0);
+
+    const updated = await updateBookMeta(book.id, {
+      title: draftTitle.trim() || book.title,
+      author: draftAuthor.trim(),
+      toc: cleanedToc,
+      tocSource: cleanedToc.length > 0 ? 'manual' : 'none',
+    });
+
+    setIsSavingMeta(false);
+    setIsEditingToc(false);
+    if (updated) onBookUpdated(updated);
+  }
+
+  // Format crisp spread page label (e.g. "Page 2–3 of 6" or "Page 1 of 6")
+  const pageLabel =
+    readerState.layoutMode === 'spread' &&
+    readerState.leftPage !== null &&
+    readerState.rightPage !== null
+      ? `Pages ${readerState.leftPage}–${readerState.rightPage} of ${readerState.pageCount}`
+      : `Page ${readerState.currentPage} of ${readerState.pageCount}`;
+
+  const canGoPrev =
+    readerState.layoutMode === 'single'
+      ? readerState.currentPage > 1
+      : readerState.leftPage !== null;
+
+  const canGoNext =
+    readerState.layoutMode === 'single'
+      ? readerState.currentPage < readerState.pageCount
+      : readerState.rightPage !== null &&
+        readerState.rightPage < readerState.pageCount;
+
+  return (
+    <div
+      id="flipbook-reader-overlay"
+      className="reader-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Reading ${book.title}`}
+      onPointerMove={wakeChrome}
+    >
+      {/* Full-Viewport 3D Flipbook Canvas Stage */}
+      <div
+        ref={stageRef}
+        id="flipbook-3d-stage"
+        className="reader-canvas-stage"
+      />
+
+      {isLoading && (
+        <div className="reader-status-center">
+          <BookOpen size={26} />
+          <span>Opening &ldquo;{book.title}&rdquo;…</span>
+        </div>
+      )}
+
+      {loadError && (
+        <div className="reader-status-center">
+          <div className="error-banner">{loadError}</div>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={onClose}
+          >
+            Return to Bookshelf
+          </button>
+        </div>
+      )}
+
+      {/* Focus Mode Top Minimal Edge Chrome */}
+      <header
+        className={`reader-top-chrome ${chromeDimmed ? 'chrome-dimmed' : ''}`}
+      >
+        <div className="reader-pill-group">
+          <button
+            id="btn-reader-back"
+            type="button"
+            className="reader-mini-btn"
+            title="Back to 3D Bookshelf (Esc)"
+            onClick={onClose}
+          >
+            <ArrowLeft size={15} />
+            <span className="reader-mini-label">Shelf</span>
+          </button>
+
+          <button
+            id="btn-reader-toc"
+            type="button"
+            className={`reader-mini-btn ${isTocOpen ? 'active' : ''}`}
+            title="Table of Contents"
+            onClick={() => {
+              setIsAmbienceOpen(false);
+              setIsTocOpen((open) => !open);
+            }}
+          >
+            <ListTree size={15} />
+            <span className="reader-mini-label">Contents</span>
+          </button>
+
+          <span className="reader-book-title-chip" title={book.title}>
+            {book.title}
+          </span>
+        </div>
+
+        <div className="reader-pill-group">
+          <button
+            id="btn-reader-layout"
+            type="button"
+            className="reader-mini-btn"
+            title={
+              readerState.layoutMode === 'spread'
+                ? 'Switch to 1-page mobile view'
+                : 'Switch to 2-page spread view'
+            }
+            onClick={handleToggleLayout}
+          >
+            {readerState.layoutMode === 'spread' ? (
+              <RectangleVertical size={14} />
+            ) : (
+              <Columns2 size={14} />
+            )}
+            <span className="reader-mini-label">
+              {readerState.layoutMode === 'spread' ? '1-Page' : '2-Page'}
+            </span>
+          </button>
+
+          <div className="reader-zoom-group" role="group" aria-label="Zoom">
+            <button
+              id="btn-zoom-out"
+              type="button"
+              className="reader-mini-btn"
+              title="Zoom out"
+              aria-label="Zoom out"
+              disabled={readerState.zoom <= 1.01}
+              onClick={() => sceneRef.current?.setZoom(readerState.zoom - 0.25)}
+            >
+              <ZoomOut size={14} />
+            </button>
+            {readerState.zoom > 1.02 && (
+              <button
+                id="btn-zoom-reset"
+                type="button"
+                className="reader-mini-btn"
+                title="Reset zoom"
+                aria-label="Reset zoom"
+                onClick={() => sceneRef.current?.resetZoom()}
+              >
+                <RotateCcw size={13} />
+              </button>
+            )}
+            <button
+              id="btn-zoom-in"
+              type="button"
+              className="reader-mini-btn"
+              title="Zoom in"
+              aria-label="Zoom in"
+              disabled={readerState.zoom >= 2.15}
+              onClick={() => sceneRef.current?.setZoom(readerState.zoom + 0.25)}
+            >
+              <ZoomIn size={14} />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Right-Side Floating Ambience / Modes Icon */}
+      <button
+        id="btn-ambience-toggle"
+        type="button"
+        className={`reader-right-fab ${chromeDimmed ? 'chrome-dimmed' : ''} ${isAmbienceOpen ? 'active' : ''}`}
+        title="Reading Ambience & Environment Modes"
+        aria-label="Open Reading Ambience Modes"
+        onClick={() => {
+          setIsTocOpen(false);
+          setIsAmbienceOpen((open) => !open);
+        }}
+      >
+        <Flame size={17} />
+      </button>
+
+      {/* Focus Mode Bottom Minimal Page Navigation & Scrubber */}
+      <footer
+        className={`reader-bottom-chrome ${chromeDimmed ? 'chrome-dimmed' : ''}`}
+      >
+        <button
+          id="btn-flip-prev"
+          type="button"
+          className="reader-mini-btn"
+          aria-label="Previous page"
+          disabled={!canGoPrev || readerState.isFlipping}
+          onClick={() => sceneRef.current?.turnPrev()}
+        >
+          <ChevronLeft size={16} />
+        </button>
+
+        <div className="reader-scrubber-wrap">
+          <input
+            id="reader-page-scrubber"
+            type="range"
+            min={1}
+            max={Math.max(1, readerState.pageCount)}
+            value={readerState.currentPage}
+            aria-label="Jump to page"
+            className="reader-scrubber"
+            onChange={(e) => {
+              const target = parseInt(e.target.value, 10);
+              if (!Number.isNaN(target)) {
+                sceneRef.current?.goToPage(target, false);
+              }
+            }}
+          />
+          <span id="reader-page-indicator" className="reader-page-label">
+            {pageLabel}
+          </span>
+        </div>
+
+        <button
+          id="btn-flip-next"
+          type="button"
+          className="reader-mini-btn"
+          aria-label="Next page"
+          disabled={!canGoNext || readerState.isFlipping}
+          onClick={() => sceneRef.current?.turnNext()}
+        >
+          <ChevronRight size={16} />
+        </button>
+      </footer>
+
+      {/* Left Slide-Out Table of Contents Drawer */}
+      {isTocOpen && (
+        <aside
+          id="reader-toc-drawer"
+          className="reader-drawer reader-drawer-left"
+          aria-label="Table of Contents"
+        >
+          <div className="reader-drawer-header">
+            <div>
+              <h2 className="reader-drawer-title">Table of Contents</h2>
+              <span className="brand-meta">
+                {book.toc.length}{' '}
+                {book.toc.length === 1 ? 'chapter' : 'chapters'}
+              </span>
+            </div>
+            <div style={{ display: 'flex', gap: '0.35rem' }}>
+              {!isEditingToc ? (
+                <button
+                  id="btn-drawer-edit-toc"
+                  type="button"
+                  className="reader-mini-btn"
+                  title="Edit title & Table of Contents"
+                  onClick={() => {
+                    setDraftTitle(book.title);
+                    setDraftAuthor(book.author);
+                    setDraftToc(book.toc);
+                    setIsEditingToc(true);
+                  }}
+                >
+                  <Pencil size={13} />
+                </button>
+              ) : (
+                <button
+                  id="btn-drawer-save-toc"
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ padding: '0.3rem 0.65rem', fontSize: '0.76rem' }}
+                  disabled={isSavingMeta}
+                  onClick={() => void handleSaveTocEdits()}
+                >
+                  <Check size={13} />
+                  <span>{isSavingMeta ? 'Saving…' : 'Save'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="reader-mini-btn"
+                aria-label="Close Table of Contents"
+                onClick={() => {
+                  setIsEditingToc(false);
+                  setIsTocOpen(false);
+                }}
+              >
+                <X size={15} />
+              </button>
+            </div>
+          </div>
+
+          <div className="reader-drawer-body">
+            {isEditingToc ? (
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '0.8rem',
+                }}
+              >
+                <div className="field-group">
+                  <label className="field-label" htmlFor="drawer-book-title">
+                    Book Name
+                  </label>
+                  <input
+                    id="drawer-book-title"
+                    type="text"
+                    className="text-input"
+                    value={draftTitle}
+                    onChange={(e) => setDraftTitle(e.target.value)}
+                  />
+                </div>
+                <div className="field-group">
+                  <label className="field-label" htmlFor="drawer-book-author">
+                    Author
+                  </label>
+                  <input
+                    id="drawer-book-author"
+                    type="text"
+                    className="text-input"
+                    value={draftAuthor}
+                    onChange={(e) => setDraftAuthor(e.target.value)}
+                  />
+                </div>
+
+                <div className="toc-section-header">
+                  <span className="field-label">Chapters</span>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ padding: '0.25rem 0.55rem', fontSize: '0.74rem' }}
+                    onClick={handleAddTocChapter}
+                  >
+                    <Plus size={13} />
+                    <span>Add p.{readerState.currentPage}</span>
+                  </button>
+                </div>
+
+                <div className="toc-list" style={{ maxHeight: '340px' }}>
+                  {draftToc.map((item) => (
+                    <div key={item.id} className="toc-edit-row">
+                      <input
+                        type="text"
+                        className="text-input"
+                        value={item.title}
+                        onChange={(e) =>
+                          setDraftToc((prev) =>
+                            prev.map((t) =>
+                              t.id === item.id
+                                ? { ...t, title: e.target.value }
+                                : t
+                            )
+                          )
+                        }
+                      />
+                      <input
+                        type="number"
+                        min={1}
+                        max={readerState.pageCount}
+                        className="text-input"
+                        value={item.page}
+                        onChange={(e) => {
+                          const n = parseInt(e.target.value, 10);
+                          setDraftToc((prev) =>
+                            prev.map((t) =>
+                              t.id === item.id
+                                ? {
+                                    ...t,
+                                    page: Number.isNaN(n)
+                                      ? 1
+                                      : clamp(n, 1, readerState.pageCount),
+                                  }
+                                : t
+                            )
+                          );
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-icon"
+                        aria-label="Remove entry"
+                        onClick={() =>
+                          setDraftToc((prev) =>
+                            prev.filter((t) => t.id !== item.id)
+                          )
+                        }
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : book.toc.length === 0 ? (
+              <p className="empty-desc" style={{ fontSize: '0.84rem' }}>
+                No Table of Contents entries yet. Tap the edit icon above to
+                bookmark chapters as you read.
+              </p>
+            ) : (
+              <nav className="reader-toc-nav" aria-label="Chapters">
+                {book.toc.map((item) => {
+                  const isActive =
+                    item.page === readerState.currentPage ||
+                    item.page === readerState.leftPage ||
+                    item.page === readerState.rightPage;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={`toc-nav-item ${isActive ? 'active' : ''}`}
+                      style={{ paddingLeft: `${0.65 + item.level * 0.85}rem` }}
+                      onClick={() => {
+                        sceneRef.current?.goToPage(item.page, true);
+                        if (window.innerWidth < 860) {
+                          setIsTocOpen(false);
+                        }
+                      }}
+                    >
+                      <span
+                        style={{
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {item.title}
+                      </span>
+                      <span className="toc-nav-page">p.{item.page}</span>
+                    </button>
+                  );
+                })}
+              </nav>
+            )}
+          </div>
+        </aside>
+      )}
+
+      {/* Right-Side Slide-Out Ambience & Reading Comfort Drawer */}
+      {isAmbienceOpen && (
+        <aside
+          id="reader-ambience-drawer"
+          className="reader-drawer reader-drawer-right"
+          aria-label="Reading Ambience Controls"
+        >
+          <div className="reader-drawer-header">
+            <div>
+              <h2 className="reader-drawer-title">Reading Ambience</h2>
+              <span className="brand-meta">Focus &amp; Lighting</span>
+            </div>
+            <button
+              type="button"
+              className="reader-mini-btn"
+              aria-label="Close Ambience panel"
+              onClick={() => setIsAmbienceOpen(false)}
+            >
+              <X size={15} />
+            </button>
+          </div>
+
+          <div className="reader-drawer-body">
+            <div className="field-group">
+              <label className="field-label" htmlFor="slider-paper-warmth">
+                Paper Warmth ({Math.round(paperWarmth * 100)}%)
+              </label>
+              <input
+                id="slider-paper-warmth"
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={paperWarmth}
+                className="reader-scrubber"
+                onChange={(e) =>
+                  handlePaperWarmthChange(parseFloat(e.target.value))
+                }
+              />
+            </div>
+
+            <div className="field-group">
+              <label className="field-label" htmlFor="slider-desk-dim">
+                Room Dimness ({Math.round(deskDimness * 100)}%)
+              </label>
+              <input
+                id="slider-desk-dim"
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={deskDimness}
+                className="reader-scrubber"
+                onChange={(e) =>
+                  handleDeskDimnessChange(parseFloat(e.target.value))
+                }
+              />
+            </div>
+
+            <div className="ambience-preview-card">
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.45rem',
+                  color: 'var(--accent)',
+                  fontWeight: 600,
+                  fontSize: '0.82rem',
+                }}
+              >
+                <Sparkles size={14} />
+                <span>Phase 4 Environment Modes</span>
+              </div>
+              <p className="empty-desc" style={{ fontSize: '0.79rem' }}>
+                Live 3D <strong>Candlelight</strong> (flickering flame),{' '}
+                <strong>Window Daylight</strong>, <strong>Study Lamp</strong>,
+                and <strong>Dark Room</strong> lighting scenes will unlock right
+                here in Phase 4.
+              </p>
+            </div>
+          </div>
+        </aside>
+      )}
+    </div>
+  );
+}

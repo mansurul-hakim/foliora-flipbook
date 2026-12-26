@@ -16,6 +16,11 @@ const Bookshelf3D = lazy(() =>
     default: m.Bookshelf3D,
   }))
 );
+const FlipbookReader = lazy(() =>
+  import('./components/FlipbookReader').then((m) => ({
+    default: m.FlipbookReader,
+  }))
+);
 const BookUploadModal = lazy(() =>
   import('./components/BookUploadModal').then((m) => ({
     default: m.BookUploadModal,
@@ -31,17 +36,21 @@ export function App() {
   const [books, setBooks] = useState<BookRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [theme, setTheme] = useState<ShelfTheme>(DEFAULT_PREFERENCES.theme);
+  const [paperWarmth, setPaperWarmth] = useState(
+    DEFAULT_PREFERENCES.paperWarmth
+  );
   const [shelfMode, setShelfMode] = useState<'3d' | 'grid'>('3d');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Modal & transition states
+  // Active reader, upload modal, and quick details inspector states
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [droppedFile, setDroppedFile] = useState<File | null>(null);
-  const [activeBook, setActiveBook] = useState<BookRecord | null>(null);
+  const [readingBook, setReadingBook] = useState<BookRecord | null>(null);
+  const [inspectingBook, setInspectingBook] = useState<BookRecord | null>(null);
   const [shelfResetSignal, setShelfResetSignal] = useState(0);
   const [isGlobalDragging, setIsGlobalDragging] = useState(false);
 
-  // Hydrate library books & saved theme from IndexedDB on startup
+  // Hydrate library books & saved preferences from IndexedDB on startup
   useEffect(() => {
     let mounted = true;
 
@@ -54,6 +63,7 @@ export function App() {
         if (!mounted) return;
         setBooks(savedBooks);
         setTheme(prefs.theme);
+        setPaperWarmth(prefs.paperWarmth);
         document.documentElement.setAttribute('data-theme', prefs.theme);
       } catch (err) {
         console.error('Failed to load local library:', err);
@@ -75,19 +85,19 @@ export function App() {
     void savePreferences({ theme: nextTheme });
   }
 
-  // Global drag-and-drop PDF support anywhere on the shelf page
+  // Global drag-and-drop PDF support when on the bookshelf
   useEffect(() => {
     let dragCounter = 0;
 
     function onDragEnter(e: DragEvent) {
-      if (!e.dataTransfer?.types.includes('Files')) return;
+      if (readingBook || !e.dataTransfer?.types.includes('Files')) return;
       e.preventDefault();
       dragCounter++;
       setIsGlobalDragging(true);
     }
 
     function onDragOver(e: DragEvent) {
-      if (!e.dataTransfer?.types.includes('Files')) return;
+      if (readingBook || !e.dataTransfer?.types.includes('Files')) return;
       e.preventDefault();
     }
 
@@ -101,6 +111,7 @@ export function App() {
       e.preventDefault();
       dragCounter = 0;
       setIsGlobalDragging(false);
+      if (readingBook) return;
       const file = e.dataTransfer?.files?.[0];
       if (
         file &&
@@ -123,7 +134,7 @@ export function App() {
       window.removeEventListener('dragleave', onDragLeave);
       window.removeEventListener('drop', onDrop);
     };
-  }, []);
+  }, [readingBook]);
 
   const totalBytes = useMemo(
     () => books.reduce((sum, b) => sum + (b.fileSize || 0), 0),
@@ -151,11 +162,12 @@ export function App() {
     setBooks((prev) =>
       prev.map((b) => (b.id === updated.id ? updated : b))
     );
-    setActiveBook((curr) => (curr?.id === updated.id ? updated : curr));
+    setReadingBook((curr) => (curr?.id === updated.id ? updated : curr));
+    setInspectingBook((curr) => (curr?.id === updated.id ? updated : curr));
   }
 
-  function handleCloseBook() {
-    setActiveBook(null);
+  function handleCloseReader() {
+    setReadingBook(null);
     setShelfResetSignal((n) => n + 1);
   }
 
@@ -167,7 +179,8 @@ export function App() {
 
     await deleteBook(book.id);
     setBooks((prev) => prev.filter((b) => b.id !== book.id));
-    setActiveBook((curr) => (curr?.id === book.id ? null : curr));
+    setReadingBook((curr) => (curr?.id === book.id ? null : curr));
+    setInspectingBook((curr) => (curr?.id === book.id ? null : curr));
     setShelfResetSignal((n) => n + 1);
   }
 
@@ -189,8 +202,8 @@ export function App() {
           <div>
             <h1 className="library-heading">Personal Library</h1>
             <p className="library-subtitle">
-              Drop any PDF to scan its cover and Table of Contents—displayed on
-              your 3D wooden bookshelf.
+              Drop any PDF to scan its cover and Table of Contents—click any 3D
+              book to open it in Focus Mode.
             </p>
           </div>
 
@@ -266,8 +279,8 @@ export function App() {
               theme={theme}
               searchQuery={searchQuery}
               resetSignal={shelfResetSignal}
-              onBookOpened={(book) => setActiveBook(book)}
-              onInspectBook={(book) => setActiveBook(book)}
+              onBookOpened={(book) => setReadingBook(book)}
+              onInspectBook={(book) => setInspectingBook(book)}
               onDeleteBook={(book) => void handleDeleteBook(book)}
               onUploadClick={() => {
                 setDroppedFile(null);
@@ -279,7 +292,7 @@ export function App() {
           <BookshelfView
             books={filteredBooks}
             searchQuery={searchQuery}
-            onSelectBook={(book) => setActiveBook(book)}
+            onSelectBook={(book) => setReadingBook(book)}
             onDeleteBook={(book) => void handleDeleteBook(book)}
             onUploadClick={() => {
               setDroppedFile(null);
@@ -289,7 +302,7 @@ export function App() {
         )}
       </main>
 
-      {isGlobalDragging && !isUploadOpen && (
+      {isGlobalDragging && !isUploadOpen && !readingBook && (
         <div className="drag-overlay" aria-hidden="true">
           <div className="drag-overlay-card">
             <div className="empty-icon-circle">
@@ -304,6 +317,16 @@ export function App() {
       )}
 
       <Suspense fallback={null}>
+        {readingBook && (
+          <FlipbookReader
+            book={readingBook}
+            theme={theme}
+            initialPaperWarmth={paperWarmth}
+            onClose={handleCloseReader}
+            onBookUpdated={handleBookUpdated}
+          />
+        )}
+
         {isUploadOpen && (
           <BookUploadModal
             initialFile={droppedFile}
@@ -315,10 +338,10 @@ export function App() {
           />
         )}
 
-        {activeBook && (
+        {inspectingBook && (
           <BookDetailsModal
-            book={activeBook}
-            onClose={handleCloseBook}
+            book={inspectingBook}
+            onClose={() => setInspectingBook(null)}
             onBookUpdated={handleBookUpdated}
             onDeleteBook={(book) => void handleDeleteBook(book)}
           />
