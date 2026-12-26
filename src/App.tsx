@@ -9,6 +9,10 @@ import {
   getPreferences,
   savePreferences,
 } from './db/database';
+import {
+  googleDriveSync,
+  type GoogleDriveUser,
+} from './services/googleDriveSync';
 import type { BookRecord, LightingMode, ShelfTheme } from './types/book';
 
 const Bookshelf3D = lazy(() =>
@@ -31,6 +35,11 @@ const BookDetailsModal = lazy(() =>
     default: m.BookDetailsModal,
   }))
 );
+const DriveSyncModal = lazy(() =>
+  import('./components/DriveSyncModal').then((m) => ({
+    default: m.DriveSyncModal,
+  }))
+);
 
 export function App() {
   const [books, setBooks] = useState<BookRecord[]>([]);
@@ -45,8 +54,10 @@ export function App() {
   const [shelfMode, setShelfMode] = useState<'3d' | 'grid'>('3d');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Active reader, upload modal, and quick details inspector states
+  // Active reader, upload modal, drive sync, and quick details inspector states
   const [isUploadOpen, setIsUploadOpen] = useState(false);
+  const [isDriveSyncOpen, setIsDriveSyncOpen] = useState(false);
+  const [driveUser, setDriveUser] = useState<GoogleDriveUser | null>(null);
   const [droppedFile, setDroppedFile] = useState<File | null>(null);
   const [readingBook, setReadingBook] = useState<BookRecord | null>(null);
   const [inspectingBook, setInspectingBook] = useState<BookRecord | null>(null);
@@ -145,6 +156,14 @@ export function App() {
     [books]
   );
 
+  const pendingSyncCount = useMemo(
+    () =>
+      books.filter(
+        (b) => b.syncStatus === 'local' || b.syncStatus === 'pending'
+      ).length,
+    [books]
+  );
+
   const filteredBooks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return books;
@@ -182,6 +201,9 @@ export function App() {
     if (!confirmed) return;
 
     await deleteBook(book.id);
+    if (googleDriveSync.isSignedIn() && book.driveFileId) {
+      void googleDriveSync.deleteBookFromDrive(book);
+    }
     setBooks((prev) => prev.filter((b) => b.id !== book.id));
     setReadingBook((curr) => (curr?.id === book.id ? null : curr));
     setInspectingBook((curr) => (curr?.id === book.id ? null : curr));
@@ -194,7 +216,10 @@ export function App() {
         bookCount={books.length}
         totalBytes={totalBytes}
         theme={theme}
+        driveUser={driveUser}
+        pendingSyncCount={pendingSyncCount}
         onThemeChange={handleThemeChange}
+        onDriveSyncClick={() => setIsDriveSyncOpen(true)}
         onAddBookClick={() => {
           setDroppedFile(null);
           setIsUploadOpen(true);
@@ -342,6 +367,16 @@ export function App() {
               setDroppedFile(null);
             }}
             onBookSaved={handleBookSaved}
+          />
+        )}
+
+        {isDriveSyncOpen && (
+          <DriveSyncModal
+            books={books}
+            driveUser={driveUser}
+            onUserChange={setDriveUser}
+            onBooksRefreshed={setBooks}
+            onClose={() => setIsDriveSyncOpen(false)}
           />
         )}
 

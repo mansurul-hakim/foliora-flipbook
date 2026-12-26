@@ -1664,6 +1664,151 @@ button {
 }
 
 /* ==========================================================================
+   Phase 5: Google Drive Sync Button & Modal
+   ========================================================================== */
+
+.sync-status-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  padding: 0.44rem 0.78rem;
+  border-radius: 10px;
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+  background: var(--bg-surface-soft);
+  border: 1px solid var(--border-subtle);
+  transition: border-color 160ms ease, color 160ms ease,
+    background-color 160ms ease;
+}
+
+.sync-status-btn:hover {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+  background: var(--bg-surface-elevated);
+}
+
+.sync-status-btn.connected {
+  color: var(--success);
+  background: var(--success-soft);
+  border-color: rgba(122, 179, 125, 0.35);
+}
+
+.drive-privacy-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.85rem 0.95rem;
+  border-radius: 12px;
+  background: var(--success-soft);
+  border: 1px solid rgba(122, 179, 125, 0.25);
+}
+
+.drive-privacy-card code,
+.drive-setup-steps code {
+  font-size: 0.76rem;
+  padding: 0.08rem 0.32rem;
+  border-radius: 5px;
+  background: var(--input-bg);
+}
+
+.drive-account-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.85rem 1rem;
+  border-radius: 12px;
+  background: var(--bg-surface-soft);
+  border: 1px solid var(--border-subtle);
+}
+
+.drive-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid var(--border-strong);
+}
+
+.drive-stats-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.drive-stat-box {
+  padding: 0.7rem 0.6rem;
+  border-radius: 11px;
+  background: var(--input-bg);
+  border: 1px solid var(--border-subtle);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+}
+
+.drive-stat-box strong {
+  font-family: var(--font-display);
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: var(--accent);
+  line-height: 1.1;
+}
+
+.drive-stat-box span {
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+}
+
+.drive-success-banner {
+  padding: 0.75rem 0.95rem;
+  border-radius: 10px;
+  background: var(--success-soft);
+  color: var(--success);
+  font-size: 0.84rem;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.drive-setup-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.drive-setup-box {
+  padding: 0.9rem 1rem;
+  border-radius: 12px;
+  background: var(--bg-surface-soft);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.drive-setup-steps {
+  margin: 0;
+  padding-left: 1.25rem;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+@keyframes foliora-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin-icon {
+  animation: foliora-spin 1s linear infinite;
+}
+
+/* ==========================================================================
    Responsive Adjustments (Tablet & Mobile)
    ========================================================================== */
 

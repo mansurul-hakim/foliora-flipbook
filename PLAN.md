@@ -70,7 +70,7 @@
 - [x] **Phase 4: Immersive Environment & Lighting Modes**
   - Right-side floating mode switcher panel.
   - Real-time Three.js lighting environments: **Candle** (animated flickering flame + warm dynamic shadow), **Window Daylight**, **Home Study Lamp**, and **Dark Room** + paper tint controls.
-- [ ] **Phase 5: Optional Google Sign-In & Drive Sync (`drive.file`)**
+- [x] **Phase 5: Optional Google Sign-In & Drive Sync (`drive.file`)**
   - Client-side Google Identity Services OAuth flow (`drive.file` scope).
   - `Foliora Books` Drive folder management, `foliora-index.json` sync, cover sync, and lazy on-demand PDF download across devices.
 - [ ] **Phase 6: Performance Optimization, PWA & Polish**

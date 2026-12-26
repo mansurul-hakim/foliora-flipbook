@@ -163,3 +163,46 @@ export async function getLocalLibraryStats(): Promise<{
   const totalBytes = books.reduce((sum, b) => sum + (b.fileSize || 0), 0);
   return { bookCount: books.length, totalBytes };
 }
+
+export async function savePdfBlob(bookId: string, blob: Blob): Promise<void> {
+  await db.pdfBlobs.put({ bookId, blob });
+}
+
+export async function upsertBookRecord(book: BookRecord): Promise<void> {
+  await db.books.put(book);
+}
+
+export interface DriveSyncConfig {
+  customClientId: string;
+  lastSyncAt: number | null;
+}
+
+export async function getDriveSyncConfig(): Promise<DriveSyncConfig> {
+  const [clientRow, syncRow] = await Promise.all([
+    db.preferences.get('googleClientId'),
+    db.preferences.get('lastDriveSyncAt'),
+  ]);
+  return {
+    customClientId:
+      typeof clientRow?.value === 'string' ? clientRow.value.trim() : '',
+    lastSyncAt: typeof syncRow?.value === 'number' ? syncRow.value : null,
+  };
+}
+
+export async function saveDriveSyncConfig(
+  patch: Partial<DriveSyncConfig>
+): Promise<void> {
+  const entries: PreferenceRecord[] = [];
+  if (patch.customClientId !== undefined) {
+    entries.push({
+      key: 'googleClientId',
+      value: patch.customClientId.trim(),
+    });
+  }
+  if (patch.lastSyncAt !== undefined && patch.lastSyncAt !== null) {
+    entries.push({ key: 'lastDriveSyncAt', value: patch.lastSyncAt });
+  }
+  if (entries.length > 0) {
+    await db.preferences.bulkPut(entries);
+  }
+}

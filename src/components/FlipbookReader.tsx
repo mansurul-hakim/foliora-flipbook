@@ -22,12 +22,9 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  getPdfBlob,
-  savePreferences,
-  updateBookMeta,
-} from '../db/database';
+import { savePreferences, updateBookMeta } from '../db/database';
 import { ambientAudio } from '../services/ambientAudio';
+import { googleDriveSync } from '../services/googleDriveSync';
 import { PdfBookSession } from '../services/pdfPageRenderer';
 import { AMBIENCE_PRESETS } from '../three/ambienceRig';
 import {
@@ -153,7 +150,7 @@ export function FlipbookReader({
 
     async function mountReader() {
       try {
-        const blob = await getPdfBlob(book.id);
+        const blob = await googleDriveSync.ensureLocalPdfBlob(book);
         if (cancelled) return;
         if (!blob) {
           setLoadError('PDF file was not found in local browser storage.');

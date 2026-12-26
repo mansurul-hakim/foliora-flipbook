@@ -1,4 +1,5 @@
-import { BookOpen, HardDrive, Plus } from 'lucide-react';
+import { BookOpen, Cloud, HardDrive, Plus } from 'lucide-react';
+import type { GoogleDriveUser } from '../services/googleDriveSync';
 import type { ShelfTheme } from '../types/book';
 import { formatFileSize } from '../utils/format';
 
@@ -6,7 +7,10 @@ interface HeaderProps {
   bookCount: number;
   totalBytes: number;
   theme: ShelfTheme;
+  driveUser: GoogleDriveUser | null;
+  pendingSyncCount: number;
   onThemeChange: (theme: ShelfTheme) => void;
+  onDriveSyncClick: () => void;
   onAddBookClick: () => void;
 }
 
@@ -24,7 +28,10 @@ export function Header({
   bookCount,
   totalBytes,
   theme,
+  driveUser,
+  pendingSyncCount,
   onThemeChange,
+  onDriveSyncClick,
   onAddBookClick,
 }: HeaderProps) {
   return (
@@ -72,13 +79,26 @@ export function Header({
             ))}
           </div>
 
-          <div
-            className="sync-status-chip"
-            title="Saved locally in IndexedDB. Google Drive sync (drive.file) arrives in Phase 5."
+          <button
+            id="btn-drive-sync"
+            type="button"
+            className={`sync-status-btn ${driveUser ? 'connected' : ''}`}
+            title={
+              driveUser
+                ? `Connected as ${driveUser.displayName} (Google Drive drive.file)`
+                : 'Optional Google Drive Sync (drive.file)'
+            }
+            onClick={onDriveSyncClick}
           >
-            <HardDrive size={14} />
-            <span>Local Shelf</span>
-          </div>
+            {driveUser ? <Cloud size={14} /> : <HardDrive size={14} />}
+            <span className="sync-btn-label">
+              {driveUser
+                ? pendingSyncCount > 0
+                  ? `Sync (${pendingSyncCount})`
+                  : 'Drive Synced'
+                : 'Drive Sync'}
+            </span>
+          </button>
 
           <button
             id="btn-add-pdf"
