@@ -9,7 +9,7 @@ import {
   getPreferences,
   savePreferences,
 } from './db/database';
-import type { BookRecord, ShelfTheme } from './types/book';
+import type { BookRecord, LightingMode, ShelfTheme } from './types/book';
 
 const Bookshelf3D = lazy(() =>
   import('./components/Bookshelf3D').then((m) => ({
@@ -36,6 +36,9 @@ export function App() {
   const [books, setBooks] = useState<BookRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [theme, setTheme] = useState<ShelfTheme>(DEFAULT_PREFERENCES.theme);
+  const [lightingMode, setLightingMode] = useState<LightingMode>(
+    DEFAULT_PREFERENCES.lightingMode
+  );
   const [paperWarmth, setPaperWarmth] = useState(
     DEFAULT_PREFERENCES.paperWarmth
   );
@@ -63,6 +66,7 @@ export function App() {
         if (!mounted) return;
         setBooks(savedBooks);
         setTheme(prefs.theme);
+        setLightingMode(prefs.lightingMode);
         setPaperWarmth(prefs.paperWarmth);
         document.documentElement.setAttribute('data-theme', prefs.theme);
       } catch (err) {
@@ -321,7 +325,10 @@ export function App() {
           <FlipbookReader
             book={readingBook}
             theme={theme}
+            initialLightingMode={lightingMode}
             initialPaperWarmth={paperWarmth}
+            onLightingModeChange={setLightingMode}
+            onPaperWarmthChange={setPaperWarmth}
             onClose={handleCloseReader}
             onBookUpdated={handleBookUpdated}
           />

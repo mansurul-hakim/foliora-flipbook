@@ -6,13 +6,17 @@ import {
   ChevronRight,
   Columns2,
   Flame,
+  LampDesk,
   ListTree,
+  Moon,
   Pencil,
   Plus,
   RectangleVertical,
   RotateCcw,
-  Sparkles,
+  Sun,
   Trash2,
+  Volume2,
+  VolumeX,
   X,
   ZoomIn,
   ZoomOut,
@@ -23,27 +27,53 @@ import {
   savePreferences,
   updateBookMeta,
 } from '../db/database';
+import { ambientAudio } from '../services/ambientAudio';
 import { PdfBookSession } from '../services/pdfPageRenderer';
+import { AMBIENCE_PRESETS } from '../three/ambienceRig';
 import {
   FlipbookScene,
   type FlipbookStateSnapshot,
   type ReaderLayoutMode,
 } from '../three/FlipbookScene';
-import type { BookRecord, ShelfTheme, TocItem } from '../types/book';
+import type {
+  BookRecord,
+  LightingMode,
+  ShelfTheme,
+  TocItem,
+} from '../types/book';
 import { clamp, generateId } from '../utils/format';
 
 interface FlipbookReaderProps {
   book: BookRecord;
   theme: ShelfTheme;
+  initialLightingMode: LightingMode;
   initialPaperWarmth: number;
+  onLightingModeChange?: (mode: LightingMode) => void;
+  onPaperWarmthChange?: (warmth: number) => void;
   onClose: () => void;
   onBookUpdated: (book: BookRecord) => void;
+}
+
+function getLightingIcon(mode: LightingMode) {
+  switch (mode) {
+    case 'candle':
+      return <Flame size={16} />;
+    case 'window':
+      return <Sun size={16} />;
+    case 'dark':
+      return <Moon size={16} />;
+    default:
+      return <LampDesk size={16} />;
+  }
 }
 
 export function FlipbookReader({
   book,
   theme,
+  initialLightingMode,
   initialPaperWarmth,
+  onLightingModeChange,
+  onPaperWarmthChange,
   onClose,
   onBookUpdated,
 }: FlipbookReaderProps) {
@@ -73,9 +103,12 @@ export function FlipbookReader({
   const [isTocOpen, setIsTocOpen] = useState(false);
   const [isAmbienceOpen, setIsAmbienceOpen] = useState(false);
 
-  // Reading comfort controls (foundation for Phase 4 full 3D lighting modes)
+  // Real-time 3D Environment & Lighting Mode state
+  const [lightingMode, setLightingMode] =
+    useState<LightingMode>(initialLightingMode);
   const [paperWarmth, setPaperWarmth] = useState(initialPaperWarmth);
   const [deskDimness, setDeskDimness] = useState(0.22);
+  const [soundEnabled, setSoundEnabled] = useState(false);
 
   // Inline TOC / Info Editor inside TOC drawer
   const [isEditingToc, setIsEditingToc] = useState(false);
@@ -155,6 +188,7 @@ export function FlipbookReader({
           }
         );
 
+        scene.setLightingMode(initialLightingMode);
         scene.applyReadingComfort(initialPaperWarmth, 0.22);
         sceneRef.current = scene;
         setIsLoading(false);
@@ -171,6 +205,7 @@ export function FlipbookReader({
 
     return () => {
       cancelled = true;
+      ambientAudio.setEnabled(false);
       sceneRef.current?.dispose();
       sceneRef.current = null;
       const oldSession = sessionRef.current;
@@ -235,15 +270,44 @@ export function FlipbookReader({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isTocOpen, isAmbienceOpen, wakeChrome]);
 
+  function handleSelectLightingMode(mode: LightingMode) {
+    const preset = AMBIENCE_PRESETS.find((p) => p.id === mode);
+    setLightingMode(mode);
+    sceneRef.current?.setLightingMode(mode);
+    onLightingModeChange?.(mode);
+
+    if (preset) {
+      setPaperWarmth(preset.recommendedWarmth);
+      sceneRef.current?.applyReadingComfort(
+        preset.recommendedWarmth,
+        deskDimness
+      );
+      onPaperWarmthChange?.(preset.recommendedWarmth);
+      void savePreferences({
+        lightingMode: mode,
+        paperWarmth: preset.recommendedWarmth,
+      });
+    } else {
+      void savePreferences({ lightingMode: mode });
+    }
+  }
+
   function handlePaperWarmthChange(nextWarmth: number) {
     setPaperWarmth(nextWarmth);
     sceneRef.current?.applyReadingComfort(nextWarmth, deskDimness);
+    onPaperWarmthChange?.(nextWarmth);
     void savePreferences({ paperWarmth: nextWarmth });
   }
 
   function handleDeskDimnessChange(nextDim: number) {
     setDeskDimness(nextDim);
     sceneRef.current?.applyReadingComfort(paperWarmth, nextDim);
+  }
+
+  function handleToggleSound() {
+    const next = !soundEnabled;
+    setSoundEnabled(next);
+    ambientAudio.setEnabled(next);
   }
 
   function handleToggleLayout() {
@@ -449,7 +513,7 @@ export function FlipbookReader({
           setIsAmbienceOpen((open) => !open);
         }}
       >
-        <Flame size={17} />
+        {getLightingIcon(lightingMode)}
       </button>
 
       {/* Focus Mode Bottom Minimal Page Navigation & Scrubber */}
@@ -704,7 +768,7 @@ export function FlipbookReader({
         </aside>
       )}
 
-      {/* Right-Side Slide-Out Ambience & Reading Comfort Drawer */}
+      {/* Right-Side Slide-Out Environment & Lighting Modes Drawer */}
       {isAmbienceOpen && (
         <aside
           id="reader-ambience-drawer"
@@ -713,8 +777,8 @@ export function FlipbookReader({
         >
           <div className="reader-drawer-header">
             <div>
-              <h2 className="reader-drawer-title">Reading Ambience</h2>
-              <span className="brand-meta">Focus &amp; Lighting</span>
+              <h2 className="reader-drawer-title">Environment Modes</h2>
+              <span className="brand-meta">Real-time 3D lighting</span>
             </div>
             <button
               type="button"
@@ -727,6 +791,35 @@ export function FlipbookReader({
           </div>
 
           <div className="reader-drawer-body">
+            <div
+              className="ambience-mode-grid"
+              role="radiogroup"
+              aria-label="Lighting environment"
+            >
+              {AMBIENCE_PRESETS.map((preset) => {
+                const active = lightingMode === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    id={`btn-mode-${preset.id}`}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    className={`ambience-mode-card ${active ? 'active' : ''}`}
+                    onClick={() => handleSelectLightingMode(preset.id)}
+                  >
+                    <span className="ambience-mode-icon">
+                      {getLightingIcon(preset.id)}
+                    </span>
+                    <span className="ambience-mode-copy">
+                      <strong>{preset.label}</strong>
+                      <small>{preset.tagline}</small>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
             <div className="field-group">
               <label className="field-label" htmlFor="slider-paper-warmth">
                 Paper Warmth ({Math.round(paperWarmth * 100)}%)
@@ -763,27 +856,18 @@ export function FlipbookReader({
               />
             </div>
 
-            <div className="ambience-preview-card">
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.45rem',
-                  color: 'var(--accent)',
-                  fontWeight: 600,
-                  fontSize: '0.82rem',
-                }}
-              >
-                <Sparkles size={14} />
-                <span>Phase 4 Environment Modes</span>
-              </div>
-              <p className="empty-desc" style={{ fontSize: '0.79rem' }}>
-                Live 3D <strong>Candlelight</strong> (flickering flame),{' '}
-                <strong>Window Daylight</strong>, <strong>Study Lamp</strong>,
-                and <strong>Dark Room</strong> lighting scenes will unlock right
-                here in Phase 4.
-              </p>
-            </div>
+            <button
+              id="btn-toggle-flip-sound"
+              type="button"
+              className={`ambience-sound-toggle ${soundEnabled ? 'active' : ''}`}
+              aria-pressed={soundEnabled}
+              onClick={handleToggleSound}
+            >
+              {soundEnabled ? <Volume2 size={15} /> : <VolumeX size={15} />}
+              <span>
+                Page-Flip Sound: <strong>{soundEnabled ? 'On' : 'Off'}</strong>
+              </span>
+            </button>
           </div>
         </aside>
       )}

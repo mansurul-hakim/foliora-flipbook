@@ -1,10 +1,12 @@
 import * as THREE from 'three';
+import { ambientAudio } from '../services/ambientAudio';
 import {
   PdfBookSession,
   type PageSide,
 } from '../services/pdfPageRenderer';
-import type { BookRecord, ShelfTheme } from '../types/book';
+import type { BookRecord, LightingMode, ShelfTheme } from '../types/book';
 import { clamp } from '../utils/format';
+import { AmbienceRig } from './ambienceRig';
 import {
   createPaperEdgeTexture,
   createPaperSurfaceTexture,
@@ -66,6 +68,7 @@ export class FlipbookScene {
   private deskMesh: THREE.Mesh;
   private deskWoodTex: THREE.CanvasTexture;
   private deskMat: THREE.MeshStandardMaterial;
+  private ambienceRig: AmbienceRig;
 
   // Book geometry & materials
   private bookGroup = new THREE.Group();
@@ -104,6 +107,7 @@ export class FlipbookScene {
   private currentPage: number;
   private layoutMode: ReaderLayoutMode;
   private autoLayout = true;
+  private lightingMode: LightingMode = 'lamp';
   private paperWarmth = 0.22;
   private deskDimness = 0.2;
 
@@ -239,6 +243,14 @@ export class FlipbookScene {
     this.deskMesh.receiveShadow = true;
     this.scene.add(this.deskMesh);
 
+    this.ambienceRig = new AmbienceRig(
+      this.scene,
+      this.deskMat,
+      this.ambientLight,
+      this.keyLight,
+      this.fillLight
+    );
+
     this.paperEdgeTex = createPaperEdgeTexture(this.paperWarmth);
     this.blankPaperTex = createPaperSurfaceTexture();
     this.coverEndpaperTex = createPaperSurfaceTexture(this.book.title);
@@ -255,6 +267,7 @@ export class FlipbookScene {
     this.bookGroup.rotation.x = -0.045;
 
     this.updateCameraFraming(width, height);
+    this.setLightingMode(this.lightingMode);
     this.applyReadingComfort(this.paperWarmth, this.deskDimness);
     this.syncLayoutVisuals();
     void this.refreshVisibleTextures();
@@ -851,6 +864,7 @@ export class FlipbookScene {
     const target = this.getNextTargetPage();
     if (target === null) return false;
 
+    ambientAudio.playPageFlip();
     this.beginTurnVisuals('next', target, 0, cornerBias);
     this.turnTarget = 1;
     this.turnVelocity = 0;
@@ -862,6 +876,7 @@ export class FlipbookScene {
     const target = this.getPrevTargetPage();
     if (target === null) return false;
 
+    ambientAudio.playPageFlip();
     this.beginTurnVisuals('prev', target, 1, cornerBias);
     this.turnTarget = 0;
     this.turnVelocity = 0;
@@ -900,6 +915,7 @@ export class FlipbookScene {
       return;
     }
 
+    ambientAudio.playPageFlip();
     const dir: 'next' | 'prev' = safeTarget > this.currentPage ? 'next' : 'prev';
     this.beginTurnVisuals(dir, safeTarget, dir === 'next' ? 0 : 1, 0.2);
     this.turnTarget = dir === 'next' ? 1 : 0;
@@ -915,12 +931,29 @@ export class FlipbookScene {
     this.turnShadowMesh.visible = false;
     this.resetZoom();
     this.syncLayoutVisuals();
+    this.ambienceRig.applyMode(
+      this.lightingMode,
+      this.layoutMode,
+      this.pageW,
+      this.deskDimness
+    );
     this.updateCameraFraming(
       Math.max(this.container.clientWidth, 320),
       Math.max(this.container.clientHeight, 360)
     );
     void this.refreshVisibleTextures();
     this.emitState();
+    this.requestRender();
+  }
+
+  public setLightingMode(mode: LightingMode): void {
+    this.lightingMode = mode;
+    this.ambienceRig.applyMode(
+      this.lightingMode,
+      this.layoutMode,
+      this.pageW,
+      this.deskDimness
+    );
     this.requestRender();
   }
 
@@ -943,28 +976,28 @@ export class FlipbookScene {
   }
 
   /**
-   * Adjusts subtle warm paper tint & desk dimness (foundation for Phase 4 Ambience Modes).
+   * Adjusts warm paper tint and ambient room dimness while preserving the active lighting mode.
    */
   public applyReadingComfort(paperWarmth: number, deskDimness: number): void {
     this.paperWarmth = clamp(paperWarmth, 0, 1);
     this.deskDimness = clamp(deskDimness, 0, 1);
 
-    // Subtle warm paper color shift (white -> soft ivory -> cozy antique parchment)
     const paperColor = new THREE.Color().setRGB(
       1,
-      1 - this.paperWarmth * 0.06,
-      1 - this.paperWarmth * 0.14
+      1 - this.paperWarmth * 0.065,
+      1 - this.paperWarmth * 0.16
     );
     this.leftPageMat.color.copy(paperColor);
     this.rightPageMat.color.copy(paperColor);
     this.turningFrontMat.color.copy(paperColor);
     this.turningBackMat.color.copy(paperColor);
 
-    // Desk lighting mood intensity
-    const bright = 1 - this.deskDimness * 0.55;
-    this.ambientLight.intensity = 0.95 * bright;
-    this.keyLight.intensity = 1.48 * (0.7 + bright * 0.35);
-    this.deskMat.color.setScalar(0.45 + bright * 0.55);
+    this.ambienceRig.applyMode(
+      this.lightingMode,
+      this.layoutMode,
+      this.pageW,
+      this.deskDimness
+    );
 
     this.requestRender();
   }
@@ -1101,9 +1134,11 @@ export class FlipbookScene {
       if (this.flipDirection === 'next') {
         const commit = this.turnProgress > 0.28 || (totalDx < -35 && flickSpeed > 0.35);
         this.turnTarget = commit ? 1 : 0;
+        if (commit) ambientAudio.playPageFlip();
       } else {
         const commit = this.turnProgress < 0.72 || (totalDx > 35 && flickSpeed > 0.35);
         this.turnTarget = commit ? 0 : 1;
+        if (commit) ambientAudio.playPageFlip();
       }
       this.requestRender();
       return;
@@ -1137,6 +1172,12 @@ export class FlipbookScene {
       if (preferred !== this.layoutMode) {
         this.layoutMode = preferred;
         this.syncLayoutVisuals();
+        this.ambienceRig.applyMode(
+          this.lightingMode,
+          this.layoutMode,
+          this.pageW,
+          this.deskDimness
+        );
         void this.refreshVisibleTextures();
         this.emitState();
       }
@@ -1171,7 +1212,7 @@ export class FlipbookScene {
 
     const dt = Math.min((now - this.lastFrameTime) / 1000, 0.05);
     this.lastFrameTime = now;
-    let needsMoreFrames = false;
+    let needsMoreFrames = this.ambienceRig.update(now * 0.001);
 
     // Smooth zoom & pan damping
     const zoomDiff = this.targetZoom - this.zoom;
@@ -1244,6 +1285,8 @@ export class FlipbookScene {
     dom.removeEventListener('pointerup', this.handlePointerUp);
     dom.removeEventListener('pointercancel', this.handlePointerUp);
     dom.removeEventListener('wheel', this.handleWheel);
+
+    this.ambienceRig.dispose();
 
     for (const item of this.disposables) {
       item.dispose();

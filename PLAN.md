@@ -67,7 +67,7 @@
   - Curved 3D open-book mesh with realistic page-curl drag/tap/keyboard physics, spine gutter shadows, and page-stack depth.
   - Adaptive Desktop 2-page spread & Mobile/Portrait 1-page curved reader with HiDPI LRU page texture cache.
   - Focus Mode minimal auto-hiding controls, slide-out TOC drawer, and page scrubber.
-- [ ] **Phase 4: Immersive Environment & Lighting Modes**
+- [x] **Phase 4: Immersive Environment & Lighting Modes**
   - Right-side floating mode switcher panel.
   - Real-time Three.js lighting environments: **Candle** (animated flickering flame + warm dynamic shadow), **Window Daylight**, **Home Study Lamp**, and **Dark Room** + paper tint controls.
 - [ ] **Phase 5: Optional Google Sign-In & Drive Sync (`drive.file`)**
