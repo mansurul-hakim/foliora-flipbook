@@ -1,0 +1,19 @@
+{
+  "name": "Foliora — Personal 3D Library & Flipbook Reader",
+  "short_name": "Foliora",
+  "description": "Lightweight web-based 3D wooden bookshelf and realistic PDF flipbook reader with offline IndexedDB storage and optional Google Drive sync.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#261810",
+  "theme_color": "#261810",
+  "orientation": "any",
+  "categories": ["books", "education", "productivity"],
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

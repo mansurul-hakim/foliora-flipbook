@@ -73,6 +73,6 @@
 - [x] **Phase 5: Optional Google Sign-In & Drive Sync (`drive.file`)**
   - Client-side Google Identity Services OAuth flow (`drive.file` scope).
   - `Foliora Books` Drive folder management, `foliora-index.json` sync, cover sync, and lazy on-demand PDF download across devices.
-- [ ] **Phase 6: Performance Optimization, PWA & Polish**
+- [x] **Phase 6: Performance Optimization, PWA & Polish**
   - Offline PWA service worker & manifest.
   - Mobile gesture fine-tuning, large PDF memory profiling, and final QA.

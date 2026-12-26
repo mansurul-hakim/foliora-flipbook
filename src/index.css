@@ -1868,4 +1868,24 @@ button {
   .reader-book-title-chip {
     display: none;
   }
+
+  .sync-btn-label {
+    display: none;
+  }
+
+  .sync-status-btn {
+    padding: 0.44rem 0.56rem;
+  }
+
+  .reader-top-chrome {
+    top: max(0.7rem, env(safe-area-inset-top));
+  }
+
+  .reader-bottom-chrome {
+    bottom: max(0.75rem, env(safe-area-inset-bottom));
+  }
+
+  .shelf3d-stage {
+    height: clamp(390px, 60dvh, 560px);
+  }
 }
