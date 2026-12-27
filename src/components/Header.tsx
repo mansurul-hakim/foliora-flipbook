@@ -20,8 +20,8 @@ const THEME_OPTIONS: Array<{
   swatchClass: string;
 }> = [
   { id: 'warm-wooden', label: 'Warm Wood', swatchClass: 'swatch-warm' },
-  { id: 'modern-minimal', label: 'Minimal', swatchClass: 'swatch-minimal' },
-  { id: 'dark-walnut', label: 'Dark Walnut', swatchClass: 'swatch-dark' },
+  { id: 'ivory-studio', label: 'Ivory Studio', swatchClass: 'swatch-ivory' },
+  { id: 'bright-paper', label: 'Bright Studio', swatchClass: 'swatch-bright' },
 ];
 
 export function Header({

@@ -5,8 +5,8 @@
 
 :root,
 [data-theme='warm-wooden'] {
-  --font-display: 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
-  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-display: 'Cormorant Garamond', 'Noto Serif Bengali', Georgia, 'Times New Roman', serif;
+  --font-sans: 'Inter', 'Noto Sans Bengali', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 
   /* Study room & wooden cabinet palette */
   --bg-room: #261810;
@@ -75,8 +75,8 @@
   --success-soft: rgba(122, 179, 125, 0.16);
 }
 
-/* Modern Minimal — Warm Scandinavian Birch & Matte Stone */
-[data-theme='modern-minimal'] {
+/* Ivory Studio — Warm Scandinavian Birch & Matte Alabaster (formerly Minimal) */
+[data-theme='ivory-studio'] {
   --bg-room: #f4f0e8;
   --bg-room-vignette: radial-gradient(
     ellipse 90% 60% at 50% 0%,
@@ -139,67 +139,68 @@
   --success-soft: rgba(62, 124, 72, 0.12);
 }
 
-/* Dark Walnut — Deep Evening Mahogany Study */
-[data-theme='dark-walnut'] {
-  --bg-room: #14100d;
+/* Bright Studio — Ultra-Clear Sunlit Porcelain & Crisp White-Page Reading Theme */
+[data-theme='bright-paper'] {
+  --bg-room: #fafaf8;
   --bg-room-vignette: radial-gradient(
-    ellipse 80% 60% at 50% 8%,
-    rgba(191, 140, 74, 0.12) 0%,
-    rgba(22, 17, 13, 0.55) 55%,
-    rgba(10, 7, 5, 0.92) 100%
+    ellipse 95% 65% at 50% 0%,
+    rgba(255, 255, 255, 0.96) 0%,
+    rgba(248, 247, 244, 0.45) 60%,
+    rgba(235, 232, 226, 0.45) 100%
   );
-  --bg-cabinet: #1b1511;
+  --bg-cabinet: #f3f1ec;
   --bg-cabinet-recess: linear-gradient(
     180deg,
-    rgba(7, 5, 4, 0.72) 0%,
-    rgba(28, 21, 16, 0.42) 30%,
-    rgba(18, 13, 10, 0.68) 100%
+    rgba(180, 174, 164, 0.1) 0%,
+    rgba(255, 255, 255, 0.72) 30%,
+    rgba(238, 235, 228, 0.35) 100%
   );
-  --bg-surface: #231b16;
-  --bg-surface-elevated: #2c221b;
-  --bg-surface-soft: rgba(242, 229, 206, 0.055);
-  --bg-header: rgba(19, 14, 11, 0.88);
+  --bg-surface: #ffffff;
+  --bg-surface-elevated: #ffffff;
+  --bg-surface-soft: rgba(25, 25, 28, 0.04);
+  --bg-header: rgba(255, 255, 255, 0.92);
 
   --shelf-plank-top: linear-gradient(
     180deg,
-    #4c3627 0%,
-    #3b291d 50%,
-    #2e1f16 100%
+    #f1e8db 0%,
+    #e5d8c5 55%,
+    #d8c8b1 100%
   );
   --shelf-plank-front: linear-gradient(
     180deg,
-    #3a281c 0%,
-    #291b13 60%,
-    #1c120c 100%
+    #dfd1bc 0%,
+    #cebfa7 60%,
+    #bfae94 100%
   );
-  --shelf-plank-highlight: rgba(226, 182, 120, 0.16);
-  --shelf-shadow: 0 16px 32px rgba(0, 0, 0, 0.72), 0 4px 12px rgba(0, 0, 0, 0.5);
+  --shelf-plank-highlight: rgba(255, 255, 255, 0.85);
+  --shelf-shadow: 0 10px 22px rgba(40, 35, 28, 0.12),
+    0 2px 6px rgba(40, 35, 28, 0.07);
 
-  --text-primary: #efe5d5;
-  --text-secondary: #b8a892;
-  --text-muted: #847563;
+  --text-primary: #141416;
+  --text-secondary: #49484d;
+  --text-muted: #76757b;
 
-  --accent: #d8a95d;
-  --accent-hover: #e7bc74;
-  --accent-ink: #17100a;
-  --accent-soft: rgba(216, 169, 93, 0.14);
+  --accent: #2457a6;
+  --accent-hover: #1b468a;
+  --accent-ink: #ffffff;
+  --accent-soft: rgba(36, 87, 166, 0.1);
 
-  --border-subtle: rgba(235, 214, 180, 0.1);
-  --border-strong: rgba(235, 214, 180, 0.2);
-  --modal-backdrop: rgba(6, 4, 3, 0.82);
-  --modal-bg: #1e1712;
-  --input-bg: rgba(11, 8, 6, 0.65);
+  --border-subtle: rgba(24, 24, 28, 0.09);
+  --border-strong: rgba(24, 24, 28, 0.18);
+  --modal-backdrop: rgba(22, 24, 28, 0.36);
+  --modal-bg: #ffffff;
+  --input-bg: #f8f8f6;
 
-  --paper-edge: linear-gradient(90deg, #cfc4b1 0%, #e7decb 50%, #bfb29d 100%);
-  --book-shadow: 0 16px 28px -6px rgba(0, 0, 0, 0.78),
-    4px 6px 14px rgba(0, 0, 0, 0.56);
-  --book-shadow-hover: 0 24px 38px -6px rgba(0, 0, 0, 0.88),
-    6px 10px 20px rgba(0, 0, 0, 0.65);
+  --paper-edge: linear-gradient(90deg, #eceae4 0%, #ffffff 50%, #e1ded6 100%);
+  --book-shadow: 0 12px 22px -6px rgba(30, 30, 34, 0.18),
+    3px 5px 10px rgba(30, 30, 34, 0.11);
+  --book-shadow-hover: 0 18px 30px -6px rgba(30, 30, 34, 0.26),
+    5px 8px 16px rgba(30, 30, 34, 0.15);
 
-  --danger: #df7466;
-  --danger-soft: rgba(223, 116, 102, 0.15);
-  --success: #7db882;
-  --success-soft: rgba(125, 184, 130, 0.15);
+  --danger: #c0483a;
+  --danger-soft: rgba(192, 72, 58, 0.1);
+  --success: #2f7a44;
+  --success-soft: rgba(47, 122, 68, 0.1);
 }
 
 /* ==========================================================================
@@ -369,11 +370,12 @@ button {
 .swatch-warm {
   background: linear-gradient(135deg, #8b5a34, #d29d4c);
 }
-.swatch-minimal {
+.swatch-ivory {
   background: linear-gradient(135deg, #f0ebe1, #b89f7d);
 }
-.swatch-dark {
-  background: linear-gradient(135deg, #271b14, #d8a95d);
+.swatch-bright {
+  background: linear-gradient(135deg, #ffffff, #dbe8f8);
+  border-color: rgba(24, 32, 46, 0.24);
 }
 
 .sync-status-chip {
@@ -1504,13 +1506,10 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
-/* Focus Mode Idle Auto-Fade: Book owns 100% of attention */
+/* Focus Mode 1.5s Auto-Hide: completely hides chrome so only the open book remains visible */
 .chrome-dimmed {
-  opacity: 0.14;
-}
-
-.chrome-dimmed:hover {
-  opacity: 1;
+  opacity: 0;
+  pointer-events: none;
 }
 
 /* Slide-Out TOC & Ambience Drawers */
@@ -1544,16 +1543,23 @@ button {
   padding: 0.85rem 1rem;
   border-bottom: 1px solid var(--border-subtle);
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: 0.65rem;
+}
+
+.reader-drawer-header-copy {
+  min-width: 0;
+  flex: 1;
 }
 
 .reader-drawer-title {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 1.25rem;
+  font-size: 1.18rem;
   font-weight: 600;
+  line-height: 1.24;
+  word-break: break-word;
 }
 
 .reader-drawer-body {

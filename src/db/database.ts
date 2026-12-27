@@ -12,6 +12,7 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   theme: 'warm-wooden',
   lightingMode: 'window',
   paperWarmth: 0.06,
+  roomLight: 0.72,
 };
 
 /**
@@ -105,21 +106,24 @@ export async function deleteBook(id: string): Promise<void> {
   });
 }
 
+function normalizeSavedTheme(raw: unknown): ShelfTheme {
+  if (raw === 'warm-wooden') return 'warm-wooden';
+  if (raw === 'ivory-studio' || raw === 'modern-minimal') return 'ivory-studio';
+  if (raw === 'bright-paper' || raw === 'dark-walnut') return 'bright-paper';
+  return DEFAULT_PREFERENCES.theme;
+}
+
 export async function getPreferences(): Promise<AppPreferences> {
   const rows = await db.preferences.toArray();
   const map = new Map(rows.map((r) => [r.key, r.value]));
 
-  const theme = map.get('theme');
+  const theme = normalizeSavedTheme(map.get('theme'));
   const lightingMode = map.get('lightingMode');
   const paperWarmth = map.get('paperWarmth');
+  const roomLight = map.get('roomLight');
 
   return {
-    theme:
-      theme === 'warm-wooden' ||
-      theme === 'modern-minimal' ||
-      theme === 'dark-walnut'
-        ? (theme as ShelfTheme)
-        : DEFAULT_PREFERENCES.theme,
+    theme,
     lightingMode:
       lightingMode === 'candle' ||
       lightingMode === 'window' ||
@@ -131,6 +135,10 @@ export async function getPreferences(): Promise<AppPreferences> {
       typeof paperWarmth === 'number'
         ? paperWarmth
         : DEFAULT_PREFERENCES.paperWarmth,
+    roomLight:
+      typeof roomLight === 'number'
+        ? Math.min(1, Math.max(0, roomLight))
+        : DEFAULT_PREFERENCES.roomLight,
   };
 }
 
@@ -146,6 +154,9 @@ export async function savePreferences(
   }
   if (patch.paperWarmth !== undefined) {
     entries.push({ key: 'paperWarmth', value: patch.paperWarmth });
+  }
+  if (patch.roomLight !== undefined) {
+    entries.push({ key: 'roomLight', value: patch.roomLight });
   }
 
   if (entries.length > 0) {

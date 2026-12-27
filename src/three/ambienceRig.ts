@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { LightingMode } from '../types/book';
+import type { LightingMode, ShelfTheme } from '../types/book';
 import type { ReaderLayoutMode } from './FlipbookScene';
 
 export interface AmbiencePresetMeta {
@@ -138,7 +138,8 @@ export class AmbienceRig {
   private windowBeamMat: THREE.MeshBasicMaterial;
 
   private mode: LightingMode = 'lamp';
-  private deskDimness = 0.12;
+  private roomLight = 0.72;
+  private theme: ShelfTheme = 'warm-wooden';
   private disposables: Array<{ dispose: () => void }> = [];
 
   constructor(
@@ -326,10 +327,12 @@ export class AmbienceRig {
     mode: LightingMode,
     layoutMode: ReaderLayoutMode,
     pageW: number,
-    deskDimness: number
+    roomLight: number,
+    theme: ShelfTheme = this.theme
   ): void {
     this.mode = mode;
-    this.deskDimness = deskDimness;
+    this.roomLight = roomLight;
+    this.theme = theme;
 
     if (layoutMode === 'single') {
       this.candleGroup.position.set(-pageW * 0.62, 1.2, -0.34);
@@ -339,54 +342,60 @@ export class AmbienceRig {
       this.candleGroup.scale.setScalar(0.95);
     }
 
-    const bright = 1 - deskDimness * 0.35;
+    const isBrightStudio = theme === 'bright-paper';
+    // roomLight=0 -> soft low light (0.45x), standard 0.72 -> balanced (~1.06x), 1.0 -> vivid bright (1.30x)
+    const lightScale = 0.45 + roomLight * 0.85;
+    const studioBoost = isBrightStudio ? 1.18 : 1.0;
 
     this.candleGroup.visible = mode === 'candle';
     this.windowBeamMesh.visible = mode === 'window';
 
     if (mode === 'window') {
-      // Sculptural left-side studio daylight: crisp ivory paper, jet-black ink, lively 3D arch shading!
-      this.scene.background = new THREE.Color(0xe9e5dc);
-      this.scene.environmentIntensity = 0.22 * bright;
+      this.scene.background = new THREE.Color(
+        isBrightStudio ? 0xf6f8fb : 0xe9e5dc
+      );
+      this.scene.environmentIntensity = 0.24 * lightScale * studioBoost;
 
       this.ambientLight.color.setHex(0xffffff);
-      this.ambientLight.groundColor.setHex(0xc8c0b2);
-      this.ambientLight.intensity = 0.44 * bright;
+      this.ambientLight.groundColor.setHex(
+        isBrightStudio ? 0xe5e9f0 : 0xc8c0b2
+      );
+      this.ambientLight.intensity = 0.46 * lightScale * studioBoost;
 
-      this.keyLight.color.setHex(0xfffbf2);
+      this.keyLight.color.setHex(isBrightStudio ? 0xffffff : 0xfffbf2);
       this.keyLight.position.set(-4.6, 3.2, 5.1);
-      this.keyLight.intensity = 1.05 * bright;
+      this.keyLight.intensity = 1.1 * lightScale * studioBoost;
 
-      this.fillLight.color.setHex(0xebf2fc);
+      this.fillLight.color.setHex(isBrightStudio ? 0xf4f8ff : 0xebf2fc);
       this.fillLight.position.set(4.8, -1.0, 4.4);
-      this.fillLight.intensity = 0.22;
+      this.fillLight.intensity = (isBrightStudio ? 0.34 : 0.24) * lightScale;
 
       this.lampSpot.visible = false;
 
-      // Warm alabaster matte gallery tabletop
+      // Clean porcelain / warm alabaster matte gallery tabletop
       this.deskMat.map = null;
-      this.deskMat.color.setHex(0xe2ded5);
+      this.deskMat.color.setHex(isBrightStudio ? 0xf0f3f7 : 0xe2ded5);
       this.deskMat.roughness = 0.94;
       this.deskMat.needsUpdate = true;
     } else if (mode === 'candle') {
       this.scene.background = new THREE.Color(0x130b06);
-      this.scene.environmentIntensity = 0.16 * bright;
+      this.scene.environmentIntensity = 0.16 * lightScale;
 
       this.ambientLight.color.setHex(0xffd9a8);
       this.ambientLight.groundColor.setHex(0x1a0e07);
-      this.ambientLight.intensity = 0.34 * bright;
+      this.ambientLight.intensity = 0.34 * lightScale;
 
       this.keyLight.color.setHex(0xffcf8e);
       this.keyLight.position.set(-3.2, 2.2, 5.4);
-      this.keyLight.intensity = 0.78 * bright;
+      this.keyLight.intensity = 0.82 * lightScale;
 
       this.fillLight.color.setHex(0xb88656);
-      this.fillLight.intensity = 0.2;
+      this.fillLight.intensity = 0.2 * lightScale;
 
       this.lampSpot.visible = true;
       this.lampSpot.color.setHex(0xffd49a);
       this.lampSpot.position.set(-1.3, 0.85, 5.0);
-      this.lampSpot.intensity = 0.65 * bright;
+      this.lampSpot.intensity = 0.68 * lightScale;
       this.lampSpot.angle = Math.PI / 2.4;
 
       this.deskMat.map = this.deskWoodTex;
@@ -395,23 +404,23 @@ export class AmbienceRig {
       this.deskMat.needsUpdate = true;
     } else if (mode === 'dark') {
       this.scene.background = new THREE.Color(0x0b0a0a);
-      this.scene.environmentIntensity = 0.14 * bright;
+      this.scene.environmentIntensity = 0.14 * lightScale;
 
       this.ambientLight.color.setHex(0xeae3d8);
       this.ambientLight.groundColor.setHex(0x0b0a0a);
-      this.ambientLight.intensity = 0.26 * bright;
+      this.ambientLight.intensity = 0.26 * lightScale;
 
       this.keyLight.color.setHex(0xf4eee4);
       this.keyLight.position.set(0.4, 2.4, 6.2);
-      this.keyLight.intensity = 0.68 * bright;
+      this.keyLight.intensity = 0.72 * lightScale;
 
       this.fillLight.color.setHex(0x8894a4);
-      this.fillLight.intensity = 0.16;
+      this.fillLight.intensity = 0.16 * lightScale;
 
       this.lampSpot.visible = true;
       this.lampSpot.color.setHex(0xf7f0e4);
       this.lampSpot.position.set(0, 0.6, 5.0);
-      this.lampSpot.intensity = 0.78 * bright;
+      this.lampSpot.intensity = 0.82 * lightScale;
       this.lampSpot.angle = Math.PI / 3.0;
 
       this.deskMat.map = this.deskWoodTex;
@@ -419,30 +428,40 @@ export class AmbienceRig {
       this.deskMat.roughness = 0.86;
       this.deskMat.needsUpdate = true;
     } else {
-      // 'lamp' — Home Study Lamp (Crisp legible ivory paper + cozy study wood desk)
-      this.scene.background = new THREE.Color(0x21160f);
-      this.scene.environmentIntensity = 0.24 * bright;
+      // 'lamp' — Home Study Lamp (or crisp luminous daylight desk when Bright Studio theme is active)
+      this.scene.background = new THREE.Color(
+        isBrightStudio ? 0xf3f5f8 : 0x21160f
+      );
+      this.scene.environmentIntensity = 0.24 * lightScale * studioBoost;
 
-      this.ambientLight.color.setHex(0xfff4e4);
-      this.ambientLight.groundColor.setHex(0x2a1b12);
-      this.ambientLight.intensity = 0.42 * bright;
+      this.ambientLight.color.setHex(isBrightStudio ? 0xffffff : 0xfff4e4);
+      this.ambientLight.groundColor.setHex(
+        isBrightStudio ? 0xe4e8ef : 0x2a1b12
+      );
+      this.ambientLight.intensity = 0.44 * lightScale * studioBoost;
 
-      this.keyLight.color.setHex(0xfff1d8);
+      this.keyLight.color.setHex(isBrightStudio ? 0xffffff : 0xfff1d8);
       this.keyLight.position.set(1.6, 3.4, 6.4);
-      this.keyLight.intensity = 0.82 * bright;
+      this.keyLight.intensity = 0.86 * lightScale * studioBoost;
 
-      this.fillLight.color.setHex(0xe6dfd4);
-      this.fillLight.intensity = 0.22;
+      this.fillLight.color.setHex(isBrightStudio ? 0xf2f7ff : 0xe6dfd4);
+      this.fillLight.intensity = (isBrightStudio ? 0.34 : 0.22) * lightScale;
 
       this.lampSpot.visible = true;
-      this.lampSpot.color.setHex(0xffe6be);
+      this.lampSpot.color.setHex(isBrightStudio ? 0xfffdf8 : 0xffe6be);
       this.lampSpot.position.set(0.25, 1.25, 5.2);
-      this.lampSpot.intensity = 0.72 * bright;
-      this.lampSpot.angle = Math.PI / 2.7;
+      this.lampSpot.intensity = 0.78 * lightScale * studioBoost;
+      this.lampSpot.angle = Math.PI / 2.6;
 
-      this.deskMat.map = this.deskWoodTex;
-      this.deskMat.color.setHex(0xa88f78);
-      this.deskMat.roughness = 0.82;
+      if (isBrightStudio) {
+        this.deskMat.map = null;
+        this.deskMat.color.setHex(0xedf0f5);
+        this.deskMat.roughness = 0.92;
+      } else {
+        this.deskMat.map = this.deskWoodTex;
+        this.deskMat.color.setHex(0xa88f78);
+        this.deskMat.roughness = 0.82;
+      }
       this.deskMat.needsUpdate = true;
     }
   }
@@ -462,8 +481,8 @@ export class AmbienceRig {
       const f3 = Math.cos(elapsedSec * 3.8 + 0.6);
       const flicker = 0.5 * f1 + 0.3 * f2 + 0.2 * f3;
 
-      const bright = 1 - this.deskDimness * 0.3;
-      this.candleLight.intensity = (3.35 + flicker * 0.45) * bright;
+      const lightScale = 0.55 + this.roomLight * 0.7;
+      this.candleLight.intensity = (3.1 + flicker * 0.45) * lightScale;
       this.candleLight.position.x = 0.14 + f3 * 0.032;
       this.candleLight.position.y = -0.06 + f1 * 0.022;
 
@@ -484,7 +503,7 @@ export class AmbienceRig {
       const haloScale = 1.08 + flicker * 0.1;
       this.flameHaloSprite.scale.set(haloScale, haloScale, 1);
 
-      this.keyLight.intensity = (1.36 + flicker * 0.06) * bright;
+      this.keyLight.intensity = (0.88 + flicker * 0.06) * lightScale;
       return true;
     }
 

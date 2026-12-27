@@ -1,4 +1,4 @@
-export type ShelfTheme = 'warm-wooden' | 'modern-minimal' | 'dark-walnut';
+export type ShelfTheme = 'warm-wooden' | 'ivory-studio' | 'bright-paper';
 
 export type LightingMode = 'candle' | 'window' | 'lamp' | 'dark';
 
@@ -46,6 +46,7 @@ export interface AppPreferences {
   theme: ShelfTheme;
   lightingMode: LightingMode;
   paperWarmth: number; // 0 to 1
+  roomLight: number; // 0 to 1 (fixed standard initial default: 0.72)
 }
 
 export interface ScanProgress {

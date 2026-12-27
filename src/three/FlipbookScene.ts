@@ -17,6 +17,7 @@ import {
   createSoftContactShadowTexture,
   createWoodTexture,
   pickBookBindingPalette,
+  type RgssSharpUniforms,
   SHELF_THEME_PALETTES,
 } from './textures';
 
@@ -176,13 +177,15 @@ export class FlipbookScene {
   private turnShadowMat!: THREE.MeshBasicMaterial;
 
   // Book & reading state
+  private theme: ShelfTheme;
   private pageCount: number;
   private currentPage: number;
   private layoutMode: ReaderLayoutMode;
   private autoLayout = true;
   private lightingMode: LightingMode = 'window';
   private paperWarmth = 0.08;
-  private deskDimness = 0.12;
+  private roomLight = 0.72;
+  private sharpUniforms: RgssSharpUniforms[] = [];
 
   // Camera zoom & pan
   private zoom = 1;
@@ -229,6 +232,7 @@ export class FlipbookScene {
     this.container = container;
     this.book = book;
     this.session = session;
+    this.theme = initialTheme;
     this.callbacks = callbacks;
     this.pageCount = Math.max(1, session.pageCount || book.pageCount);
     this.currentPage = clamp(initialPage, 1, this.pageCount);
@@ -361,7 +365,7 @@ export class FlipbookScene {
 
     this.updateCameraFraming(width, height);
     this.setLightingMode(this.lightingMode);
-    this.applyReadingComfort(this.paperWarmth, this.deskDimness);
+    this.applyReadingComfort(this.paperWarmth, this.roomLight);
     this.syncLayoutVisuals();
     void this.refreshVisibleTextures();
 
@@ -537,7 +541,7 @@ export class FlipbookScene {
       metalness: 0.0,
       envMapIntensity: 0.14,
     });
-    applyRgssSharpTextShader(this.leftPageMat);
+    this.sharpUniforms.push(applyRgssSharpTextShader(this.leftPageMat));
     this.disposables.push(leftGeo, this.leftPageMat);
     this.leftPageMesh = new THREE.Mesh(leftGeo, this.leftPageMat);
     this.leftPageMesh.receiveShadow = true;
@@ -550,7 +554,7 @@ export class FlipbookScene {
       metalness: 0.0,
       envMapIntensity: 0.14,
     });
-    applyRgssSharpTextShader(this.rightPageMat);
+    this.sharpUniforms.push(applyRgssSharpTextShader(this.rightPageMat));
     this.disposables.push(rightGeo, this.rightPageMat);
     this.rightPageMesh = new THREE.Mesh(rightGeo, this.rightPageMat);
     this.rightPageMesh.receiveShadow = true;
@@ -583,7 +587,7 @@ export class FlipbookScene {
       envMapIntensity: 0.14,
       side: THREE.FrontSide,
     });
-    applyRgssSharpTextShader(this.turningFrontMat);
+    this.sharpUniforms.push(applyRgssSharpTextShader(this.turningFrontMat));
 
     this.turningBackMat = new THREE.MeshStandardMaterial({
       map: this.blankPaperTex,
@@ -592,7 +596,7 @@ export class FlipbookScene {
       envMapIntensity: 0.14,
       side: THREE.BackSide,
     });
-    applyRgssSharpTextShader(this.turningBackMat);
+    this.sharpUniforms.push(applyRgssSharpTextShader(this.turningBackMat));
 
     this.disposables.push(
       this.turningFrontGeo,
@@ -1106,7 +1110,8 @@ export class FlipbookScene {
       this.lightingMode,
       this.layoutMode,
       this.pageW,
-      this.deskDimness
+      this.roomLight,
+      this.theme
     );
     this.updateCameraFraming(
       Math.max(this.container.clientWidth, 320),
@@ -1123,7 +1128,8 @@ export class FlipbookScene {
       this.lightingMode,
       this.layoutMode,
       this.pageW,
-      this.deskDimness
+      this.roomLight,
+      this.theme
     );
     this.renderer.shadowMap.needsUpdate = true;
     this.requestRender();
@@ -1147,15 +1153,17 @@ export class FlipbookScene {
     this.requestRender();
   }
 
-  public applyReadingComfort(paperWarmth: number, deskDimness: number): void {
+  public applyReadingComfort(paperWarmth: number, roomLight: number): void {
     this.paperWarmth = clamp(paperWarmth, 0, 1);
-    this.deskDimness = clamp(deskDimness, 0, 1);
+    this.roomLight = clamp(roomLight, 0, 1);
+    const isBrightStudio = this.theme === 'bright-paper';
 
-    // Preserve crisp paper luminosity even at higher warmth values
+    // Preserve ultra-clean paper luminosity (even brighter & purer in Bright Studio theme)
+    const warmthScale = isBrightStudio ? 0.65 : 1.0;
     const paperColor = new THREE.Color().setRGB(
       1,
-      1 - this.paperWarmth * 0.045,
-      1 - this.paperWarmth * 0.125
+      1 - this.paperWarmth * 0.045 * warmthScale,
+      1 - this.paperWarmth * 0.125 * warmthScale
     );
     this.leftPageMat.color.copy(paperColor);
     this.rightPageMat.color.copy(paperColor);
@@ -1166,9 +1174,28 @@ export class FlipbookScene {
       this.lightingMode,
       this.layoutMode,
       this.pageW,
-      this.deskDimness
+      this.roomLight,
+      this.theme
     );
 
+    // Smoothly scale exposure and live GPU sharpening/contrast with Room Light
+    this.renderer.toneMappingExposure =
+      0.8 + this.roomLight * 0.42 + (isBrightStudio ? 0.1 : 0);
+
+    const sharpenVal =
+      0.2 + this.roomLight * 0.48 + (isBrightStudio ? 0.12 : 0);
+    const paperBrightVal =
+      Math.max(0, this.roomLight - 0.48) * 0.16 + (isBrightStudio ? 0.065 : 0);
+    const inkDarkenVal =
+      0.18 + this.roomLight * 0.52 + (isBrightStudio ? 0.16 : 0);
+
+    for (const u of this.sharpUniforms) {
+      u.uSharpen.value = sharpenVal;
+      u.uPaperBright.value = paperBrightVal;
+      u.uInkDarken.value = inkDarkenVal;
+    }
+
+    this.renderer.shadowMap.needsUpdate = true;
     this.requestRender();
   }
 
@@ -1350,7 +1377,8 @@ export class FlipbookScene {
           this.lightingMode,
           this.layoutMode,
           this.pageW,
-          this.deskDimness
+          this.roomLight,
+          this.theme
         );
         void this.refreshVisibleTextures();
         this.emitState();

@@ -45,8 +45,10 @@ interface FlipbookReaderProps {
   theme: ShelfTheme;
   initialLightingMode: LightingMode;
   initialPaperWarmth: number;
+  initialRoomLight: number;
   onLightingModeChange?: (mode: LightingMode) => void;
   onPaperWarmthChange?: (warmth: number) => void;
+  onRoomLightChange?: (light: number) => void;
   onClose: () => void;
   onBookUpdated: (book: BookRecord) => void;
 }
@@ -69,8 +71,10 @@ export function FlipbookReader({
   theme,
   initialLightingMode,
   initialPaperWarmth,
+  initialRoomLight,
   onLightingModeChange,
   onPaperWarmthChange,
+  onRoomLightChange,
   onClose,
   onBookUpdated,
 }: FlipbookReaderProps) {
@@ -95,7 +99,7 @@ export function FlipbookReader({
     isFlipping: false,
   });
 
-  // Focus Mode auto-hide chrome state
+  // Focus Mode auto-hide chrome state (hides all controls after 1.5s of mouse inactivity)
   const [isChromeIdle, setIsChromeIdle] = useState(false);
   const [isTocOpen, setIsTocOpen] = useState(false);
   const [isAmbienceOpen, setIsAmbienceOpen] = useState(false);
@@ -104,7 +108,7 @@ export function FlipbookReader({
   const [lightingMode, setLightingMode] =
     useState<LightingMode>(initialLightingMode);
   const [paperWarmth, setPaperWarmth] = useState(initialPaperWarmth);
-  const [deskDimness, setDeskDimness] = useState(0.1);
+  const [roomLight, setRoomLight] = useState(initialRoomLight);
   const [soundEnabled, setSoundEnabled] = useState(false);
 
   // Inline TOC / Info Editor inside TOC drawer
@@ -127,7 +131,7 @@ export function FlipbookReader({
     }
     idleTimerRef.current = window.setTimeout(() => {
       setIsChromeIdle(true);
-    }, 3000);
+    }, 1500);
   }, []);
 
   useEffect(() => {
@@ -136,7 +140,7 @@ export function FlipbookReader({
 
     idleTimerRef.current = window.setTimeout(() => {
       setIsChromeIdle(true);
-    }, 3000);
+    }, 1500);
     return () => {
       document.body.style.overflow = prevOverflow;
       if (idleTimerRef.current !== null) {
@@ -191,7 +195,7 @@ export function FlipbookReader({
         );
 
         scene.setLightingMode(initialLightingMode);
-        scene.applyReadingComfort(initialPaperWarmth, 0.1);
+        scene.applyReadingComfort(initialPaperWarmth, initialRoomLight);
         sceneRef.current = scene;
         setIsLoading(false);
       } catch (err) {
@@ -282,7 +286,7 @@ export function FlipbookReader({
       setPaperWarmth(preset.recommendedWarmth);
       sceneRef.current?.applyReadingComfort(
         preset.recommendedWarmth,
-        deskDimness
+        roomLight
       );
       onPaperWarmthChange?.(preset.recommendedWarmth);
       void savePreferences({
@@ -296,14 +300,16 @@ export function FlipbookReader({
 
   function handlePaperWarmthChange(nextWarmth: number) {
     setPaperWarmth(nextWarmth);
-    sceneRef.current?.applyReadingComfort(nextWarmth, deskDimness);
+    sceneRef.current?.applyReadingComfort(nextWarmth, roomLight);
     onPaperWarmthChange?.(nextWarmth);
     void savePreferences({ paperWarmth: nextWarmth });
   }
 
-  function handleDeskDimnessChange(nextDim: number) {
-    setDeskDimness(nextDim);
-    sceneRef.current?.applyReadingComfort(paperWarmth, nextDim);
+  function handleRoomLightChange(nextLight: number) {
+    setRoomLight(nextLight);
+    sceneRef.current?.applyReadingComfort(paperWarmth, nextLight);
+    onRoomLightChange?.(nextLight);
+    void savePreferences({ roomLight: nextLight });
   }
 
   function handleToggleSound() {
@@ -436,10 +442,6 @@ export function FlipbookReader({
             <ListTree size={15} />
             <span className="reader-mini-label">Contents</span>
           </button>
-
-          <span className="reader-book-title-chip" title={book.title}>
-            {book.title}
-          </span>
         </div>
 
         <div className="reader-pill-group">
@@ -574,10 +576,12 @@ export function FlipbookReader({
           aria-label="Table of Contents"
         >
           <div className="reader-drawer-header">
-            <div>
-              <h2 className="reader-drawer-title">Table of Contents</h2>
+            <div className="reader-drawer-header-copy">
+              <h2 id="reader-toc-book-title" className="reader-drawer-title">
+                {book.title}
+              </h2>
               <span className="brand-meta">
-                {book.toc.length}{' '}
+                Table of Contents · {book.toc.length}{' '}
                 {book.toc.length === 1 ? 'chapter' : 'chapters'}
               </span>
             </div>
@@ -841,19 +845,19 @@ export function FlipbookReader({
             </div>
 
             <div className="field-group">
-              <label className="field-label" htmlFor="slider-desk-dim">
-                Room Dimness ({Math.round(deskDimness * 100)}%)
+              <label className="field-label" htmlFor="slider-room-light">
+                Room Light ({Math.round(roomLight * 100)}%)
               </label>
               <input
-                id="slider-desk-dim"
+                id="slider-room-light"
                 type="range"
                 min={0}
                 max={1}
-                step={0.05}
-                value={deskDimness}
+                step={0.01}
+                value={roomLight}
                 className="reader-scrubber"
                 onChange={(e) =>
-                  handleDeskDimnessChange(parseFloat(e.target.value))
+                  handleRoomLightChange(parseFloat(e.target.value))
                 }
               />
             </div>

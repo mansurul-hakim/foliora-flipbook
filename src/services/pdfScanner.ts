@@ -27,6 +27,69 @@ interface TextLine {
 const yieldToMain = (): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, 0));
 
+/**
+ * Converts Bengali (০-৯), Devanagari (०-९), Arabic-Indic (٠-٩), Persian (۰-۹),
+ * and fullwidth numerals into standard ASCII digits for universal page number parsing.
+ */
+function toAsciiDigits(input: string): string {
+  return input
+    .replace(/[\u09E6-\u09EF]/g, (c) => String(c.charCodeAt(0) - 0x09e6))
+    .replace(/[\u0966-\u096F]/g, (c) => String(c.charCodeAt(0) - 0x0966))
+    .replace(/[\u0660-\u0669]/g, (c) => String(c.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, (c) => String(c.charCodeAt(0) - 0x06f0))
+    .replace(/[\uFF10-\uFF19]/g, (c) => String(c.charCodeAt(0) - 0xff10));
+}
+
+/**
+ * Normalizes extracted PDF Unicode text cleanly for Bengali, Indic, Arabic, CJK, and Latin:
+ * - NFC normalization joins decomposed characters cleanly
+ * - Preserves ZWNJ/ZWJ required by Bengali/Indic conjuncts
+ * - Safely repairs orphaned visual-order Bengali pre-base vowel signs (ি, ে, ৈ) emitted
+ *   before consonants in legacy PDFs without disturbing valid Unicode sequences
+ */
+function stripControlChars(input: string): string {
+  let out = '';
+  for (let i = 0; i < input.length; i++) {
+    const code = input.charCodeAt(i);
+    if (
+      code === 0x09 ||
+      code === 0x0a ||
+      code === 0x0d ||
+      (code >= 0x20 && code !== 0x7f && code !== 0xfeff)
+    ) {
+      out += input[i];
+    }
+  }
+  return out;
+}
+
+export function normalizeExtractedText(raw: string): string {
+  if (!raw) return '';
+
+  // Strip stray null/control bytes while keeping ZWNJ (\u200C) and ZWJ (\u200D)
+  let text = stripControlChars(raw).normalize('NFC');
+
+  // Remove accidental spaces right before Bengali/Indic/Arabic combining marks or after hasanta
+  text = text
+    .replace(/\s+([\p{M}])/gu, '$1')
+    .replace(/(\u09CD|\u094D|\u0B4D|\u0C4D|\u0D4D)\s+/g, '$1');
+
+  // Rejoin split two-part Bengali vowel signs: ে + া -> ো, ে + ৗ -> ৌ
+  text = text.replace(/\u09C7\u09BE/g, '\u09CB').replace(/\u09C7\u09D7/g, '\u09CC');
+
+  // Safe visual-order repair for orphaned pre-base Bengali matras (ি, ে, ৈ) placed before a consonant cluster
+  // Only triggers when NOT already preceded by a Bengali consonant or hasanta (preserves valid Unicode 100%)
+  text = text.replace(
+    /(?<![\u0995-\u09B9\u09DC-\u09DF])(?<!\u09CD)(\u09BF|\u09C7|\u09C8)([\u0995-\u09B9\u09DC-\u09DF](?:\u09CD[\u0995-\u09B9\u09DC-\u09DF])*)/g,
+    '$2$1'
+  );
+
+  // Rejoin split two-part vowels formed after reordering (e.g. কন + ে + া -> কনো)
+  text = text.replace(/\u09C7\u09BE/g, '\u09CB').replace(/\u09C7\u09D7/g, '\u09CC');
+
+  return text.replace(/[ \t\u00A0]+/g, ' ').trim();
+}
+
 async function canvasToCompressedBlob(
   canvas: HTMLCanvasElement
 ): Promise<Blob | null> {
@@ -105,7 +168,7 @@ async function resolveDestToPage(
 }
 
 /**
- * Extracts the native embedded PDF outline (bookmarks) recursively.
+ * Extracts the native embedded PDF outline (bookmarks) recursively in any Unicode language.
  */
 async function extractNativeOutline(pdf: PDFDocumentProxy): Promise<TocItem[]> {
   const rawOutline = (await pdf.getOutline()) as RawOutlineNode[] | null;
@@ -116,7 +179,7 @@ async function extractNativeOutline(pdf: PDFDocumentProxy): Promise<TocItem[]> {
   async function walk(nodes: RawOutlineNode[], level: number): Promise<void> {
     for (const node of nodes) {
       if (result.length >= 200) return;
-      const title = (node.title || '').replace(/\s+/g, ' ').trim();
+      const title = normalizeExtractedText(node.title || '');
       const page = await resolveDestToPage(pdf, node.dest);
       if (title && page !== null) {
         result.push({
@@ -136,8 +199,13 @@ async function extractNativeOutline(pdf: PDFDocumentProxy): Promise<TocItem[]> {
   return result;
 }
 
+const COMBINING_START_RE = /^[\p{M}\u200C\u200D]/u;
+const JOINER_END_RE = /[\u09CD\u094D\u0B4D\u0C4D\u0D4D\u200C\u200D]$/;
+
 /**
- * Groups PDF.js text items on a page into visual lines ordered top-to-bottom.
+ * Groups PDF.js text items on a page into visual lines ordered top-to-bottom
+ * using physical horizontal gap detection so Bengali, Indic, Arabic, CJK, and Latin
+ * words stay intact instead of shattering into space-separated syllables.
  */
 async function extractPageLines(
   pdf: PDFDocumentProxy,
@@ -150,61 +218,127 @@ async function extractPageLines(
   interface Fragment {
     str: string;
     x: number;
+    endX: number;
     y: number;
     fontSize: number;
+    order: number;
   }
 
   const fragments: Fragment[] = [];
+  let order = 0;
+
   for (const rawItem of textContent.items) {
     if (!('str' in rawItem)) continue;
     const str = rawItem.str;
-    if (!str || !str.trim()) continue;
+    if (!str) continue;
+    // Skip purely empty whitespace fragments that carry zero width
+    if (!str.trim() && (!rawItem.width || rawItem.width <= 0)) continue;
+
     const tx = rawItem.transform;
     const fontSize = Math.hypot(tx[0], tx[1]) || Math.abs(tx[3]) || 10;
+    const x = tx[4];
+    const y = tx[5];
+    const width =
+      typeof rawItem.width === 'number' && rawItem.width > 0
+        ? rawItem.width
+        : str.length * fontSize * 0.42;
+
     fragments.push({
       str,
-      x: tx[4],
-      y: tx[5],
+      x,
+      endX: x + width,
+      y,
       fontSize,
+      order: order++,
     });
   }
 
-  // Sort top-to-bottom (higher Y first in PDF coordinates), then left-to-right
+  // Group into lines first by Y proximity, then order left-to-right within each line
   fragments.sort((a, b) => {
-    if (Math.abs(b.y - a.y) > 3.5) return b.y - a.y;
-    return a.x - b.x;
+    const yTol = Math.max(3.5, Math.min(a.fontSize, b.fontSize) * 0.42);
+    if (Math.abs(b.y - a.y) > yTol) return b.y - a.y;
+    if (Math.abs(a.x - b.x) > 0.5) return a.x - b.x;
+    return a.order - b.order;
   });
 
-  const lines: TextLine[] = [];
+  interface MutableLine {
+    text: string;
+    fontSize: number;
+    y: number;
+    endX: number;
+    lastFontSize: number;
+  }
+
+  const rawLines: MutableLine[] = [];
+
   for (const frag of fragments) {
-    const last = lines[lines.length - 1];
-    if (last && Math.abs(last.y - frag.y) <= Math.max(4, frag.fontSize * 0.45)) {
-      last.text = `${last.text} ${frag.str}`.replace(/\s+/g, ' ').trim();
+    const last = rawLines[rawLines.length - 1];
+    const yTol = Math.max(4, Math.min(frag.fontSize, last?.lastFontSize ?? frag.fontSize) * 0.48);
+
+    if (last && Math.abs(last.y - frag.y) <= yTol) {
+      const gap = frag.x - last.endX;
+      const spaceThreshold = Math.max(
+        1.4,
+        Math.min(last.lastFontSize, frag.fontSize) * 0.22
+      );
+
+      const alreadySeparated =
+        /\s$/.test(last.text) || /^\s/.test(frag.str);
+      const isCombiningOrConjunct =
+        COMBINING_START_RE.test(frag.str) || JOINER_END_RE.test(last.text);
+
+      if (!alreadySeparated && !isCombiningOrConjunct && gap > spaceThreshold) {
+        last.text += ' ' + frag.str;
+      } else {
+        last.text += frag.str;
+      }
+
+      last.endX = Math.max(last.endX, frag.endX);
       last.fontSize = Math.max(last.fontSize, frag.fontSize);
+      last.lastFontSize = frag.fontSize;
     } else {
-      lines.push({
-        text: frag.str.trim(),
+      rawLines.push({
+        text: frag.str,
         fontSize: frag.fontSize,
         y: frag.y,
+        endX: frag.endX,
+        lastFontSize: frag.fontSize,
       });
     }
   }
 
-  return lines;
+  return rawLines
+    .map((l) => ({
+      text: normalizeExtractedText(l.text),
+      fontSize: l.fontSize,
+      y: l.y,
+    }))
+    .filter((l) => l.text.length > 0);
 }
 
+// Universal multilingual Contents headers (English, Bengali, Hindi, Arabic, CJK, European)
 const CONTENTS_HEADER_RE =
-  /^(table\s+of\s+contents|contents|index|সূচীপত্র|সূচিপত্র)$/i;
+  /^(table\s+of\s+contents|contents|index|সূচীপত্র|সূচিপত্র|বিষয়সূচি|বিষয়সূচী|বিষয়সূচি|বিষয়সূচী|অনুক্রমণিকা|विषय[\s-]?सूची|अनुक्रमणिका|فهرس|المحتويات|محتويات|目录|目錄|目次|목차|sommaire|table\s+des\s+matières|inhaltsverzeichnis|inhalt|índice|contenido|содержание|оглавление)$/i;
 
+// Universal multilingual chapter/section heading prefixes
 const CHAPTER_HEADING_RE =
-  /^(chapter|part|section|unit|lesson|module|appendix|prologue|epilogue|preface|foreword|introduction|conclusion|acknowledg(?:e)?ments|bibliography|references|অধ্যায়|অধ্যায়|পর্ব)\b/i;
+  /^(chapter|part|section|unit|lesson|module|appendix|prologue|epilogue|preface|foreword|introduction|conclusion|acknowledg(?:e)?ments|bibliography|references|অধ্যায়|অধ্যায়|পর্ব|খণ্ড|খন্ড|পরিচ্ছেদ|অনুচ্ছেদ|ভাগ|পাঠ|ভূমিকা|প্রস্তাবনা|মুখবন্ধ|প্রাককথন|উপসংহার|পরিশিষ্ট|উৎসর্গ|সূচনা|অবতরণিকা|अध्याय|भाग|खंड|प्रस्तावना|भूमिका|उपसंहार|الفصل|الباب|القسم|المقدمة|الخاتمة|chapitre|kapitel|capítulo|capitolo|глава|часть|第[\d০-৯一二三四五六七八九十百]+[章节回部篇])/iu;
 
-const NUMBERED_HEADING_RE = /^(\d{1,2}(\.\d{1,2})?|[IVXLCM]{1,5})[.):\-\s]+\S+/;
+// Matches numbered headings in ASCII, Bengali (০-৯), Devanagari, Arabic-Indic, or Roman numerals
+const NUMBERED_HEADING_RE =
+  /^([\d\u09E6-\u09EF\u0966-\u096F\u0660-\u0669\u06F0-\u06F9]{1,2}(?:[.\u0964][\d\u09E6-\u09EF\u0966-\u096F\u0660-\u0669\u06F0-\u06F9]{1,2})?|[IVXLCM]{1,5})[.):\-\s\u0964]+\S+/u;
+
+// Matches printed TOC rows ending with a page number in any numeral script (ASCII/Bengali/Arabic/Devanagari)
+const TOC_LINE_WITH_PAGE_RE =
+  /^(.{2,95}?)(?:[\s.·…_—–-]{2,}|\s+)([\d\u09E6-\u09EF\u0966-\u096F\u0660-\u0669\u06F0-\u06F9]{1,4})$/u;
+
+const PURE_NUMBER_RE =
+  /^[\d\u09E6-\u09EF\u0966-\u096F\u0660-\u0669\u06F0-\u06F9\s\-–—]+$/u;
 
 /**
- * Fallback heuristic TOC scanner when a PDF has no embedded outline.
- * 1) Searches early pages for a printed "Contents" page.
- * 2) Otherwise scans page headings using chapter patterns and font-size outliers.
+ * Universal fallback heuristic TOC scanner for any language when a PDF lacks embedded bookmarks:
+ * 1) Detects printed Contents pages in early pages (supports Bengali/Unicode page numbers).
+ * 2) Scans page headings using multilingual chapter patterns + language-agnostic font-size outliers.
  */
 async function extractHeuristicToc(
   pdf: PDFDocumentProxy,
@@ -212,8 +346,8 @@ async function extractHeuristicToc(
 ): Promise<TocItem[]> {
   const numPages = pdf.numPages;
 
-  // Step 1: Look for a printed Table of Contents in the first 12 pages
-  const contentsLimit = Math.min(numPages, 12);
+  // Step 1: Look for a printed Table of Contents in the first 14 pages
+  const contentsLimit = Math.min(numPages, 14);
   const parsedContentsEntries: TocItem[] = [];
   let inContentsSection = false;
 
@@ -228,27 +362,30 @@ async function extractHeuristicToc(
       let pageMatches = 0;
       for (const line of lines) {
         if (CONTENTS_HEADER_RE.test(line.text.trim())) continue;
-        // Match: "Chapter 1: Getting Started ........ 12" or "1. Intro 5"
-        const match = line.text.match(/^(.{3,85}?)(?:[\s.·…_-]{2,}|\s+)(\d{1,4})$/);
+        const match = line.text.match(TOC_LINE_WITH_PAGE_RE);
         if (!match) continue;
-        const rawTitle = match[1].replace(/[.\s·…_-]+$/, '').trim();
-        const targetPage = parseInt(match[2], 10);
+
+        const rawTitle = match[1].replace(/[.\s·…_—–-]+$/, '').trim();
+        const asciiNumStr = toAsciiDigits(match[2]);
+        const targetPage = parseInt(asciiNumStr, 10);
+
         if (
           rawTitle.length >= 2 &&
-          !/^\d+$/.test(rawTitle) &&
+          !PURE_NUMBER_RE.test(rawTitle) &&
+          Number.isFinite(targetPage) &&
           targetPage >= 1 &&
           targetPage <= numPages
         ) {
+          const asciiStart = toAsciiDigits(rawTitle);
           parsedContentsEntries.push({
             id: generateId(),
             title: rawTitle,
             page: targetPage,
-            level: /^\d+\.\d+/.test(rawTitle) ? 1 : 0,
+            level: /^\d+\.\d+/.test(asciiStart) ? 1 : 0,
           });
           pageMatches++;
         }
       }
-      // Stop if we passed the contents pages without finding more entries
       if (!hasHeader && pageMatches === 0 && parsedContentsEntries.length >= 3) {
         break;
       }
@@ -257,12 +394,12 @@ async function extractHeuristicToc(
     if (p % 4 === 0) await yieldToMain();
   }
 
-  if (parsedContentsEntries.length >= 3) {
+  if (parsedContentsEntries.length >= 2) {
     return deduplicateToc(parsedContentsEntries).slice(0, 80);
   }
 
-  // Step 2: Scan pages for prominent chapter/section headings
-  const maxPagesToScan = Math.min(numPages, 80);
+  // Step 2: Language-agnostic typography & multilingual chapter heading scan
+  const maxPagesToScan = Math.min(numPages, 90);
   const allFontSizes: number[] = [];
   const pageTopLines: Array<{ page: number; lines: TextLine[] }> = [];
 
@@ -275,7 +412,7 @@ async function extractHeuristicToc(
 
     const lines = await extractPageLines(pdf, p);
     for (const l of lines) {
-      if (l.text.length >= 10) {
+      if (l.text.length >= 8) {
         allFontSizes.push(l.fontSize);
       }
     }
@@ -289,17 +426,17 @@ async function extractHeuristicToc(
     allFontSizes.length > 0
       ? allFontSizes[Math.floor(allFontSizes.length * 0.5)]
       : 11;
-  const headingThreshold = Math.max(medianFont * 1.32, medianFont + 3);
+  const headingThreshold = Math.max(medianFont * 1.28, medianFont + 2.6);
 
   const headings: TocItem[] = [];
   for (const { page, lines } of pageTopLines) {
-    if (page === 1 && numPages > 3) continue; // Page 1 is usually the cover
+    if (page === 1 && numPages > 3) continue; // Page 1 is normally the cover
 
     for (let i = 0; i < Math.min(lines.length, 5); i++) {
       const line = lines[i];
       const text = line.text.trim();
-      if (text.length < 3 || text.length > 90) continue;
-      if (/^\d+$/.test(text)) continue; // Page number only
+      if (text.length < 2 || text.length > 95) continue;
+      if (PURE_NUMBER_RE.test(text)) continue;
 
       const isExplicitChapter = CHAPTER_HEADING_RE.test(text);
       const isLargeHeading =
@@ -307,25 +444,29 @@ async function extractHeuristicToc(
         (i <= 2 || NUMBERED_HEADING_RE.test(text));
 
       if (isExplicitChapter || isLargeHeading) {
-        // Combine if line is just "Chapter 1" and next line is the chapter title
         let combinedTitle = text;
+        // Combine standalone labels like "অধ্যায় ১" / "Chapter 1" with their subtitle on the next line
         if (
-          /^((chapter|part|section|unit|অধ্যায়|অধ্যায়)\s+[\w\d]+)$/i.test(text) &&
+          /^((chapter|part|section|unit|অধ্যায়|অধ্যায়|পর্ব|খণ্ড|খন্ড|পরিচ্ছেদ|अध्याय|الفصل)\s+[\d\u09E6-\u09EF\u0966-\u096F\u0660-\u0669IVXLCM]+)$/iu.test(
+            text
+          ) &&
           lines[i + 1] &&
           lines[i + 1].text.length >= 2 &&
-          lines[i + 1].text.length <= 70 &&
-          lines[i + 1].fontSize >= medianFont * 1.1
+          lines[i + 1].text.length <= 75 &&
+          !PURE_NUMBER_RE.test(lines[i + 1].text) &&
+          lines[i + 1].fontSize >= medianFont * 1.05
         ) {
           combinedTitle = `${text}: ${lines[i + 1].text.trim()}`;
         }
 
+        const asciiStart = toAsciiDigits(combinedTitle);
         headings.push({
           id: generateId(),
           title: combinedTitle,
           page,
-          level: /^\d+\.\d+/.test(combinedTitle) ? 1 : 0,
+          level: /^\d+\.\d+/.test(asciiStart) ? 1 : 0,
         });
-        break; // At most one primary heading per page for a clean TOC
+        break;
       }
     }
   }
@@ -347,7 +488,7 @@ function deduplicateToc(items: TocItem[]): TocItem[] {
 
 /**
  * Scans an uploaded PDF file in the browser using PDF.js Web Worker.
- * Extracts metadata title/author, Page 1 cover image, and Table of Contents.
+ * Extracts metadata title/author, Page 1 cover image, and multilingual Table of Contents.
  */
 export async function scanPdfFile(
   file: File,
@@ -364,21 +505,22 @@ export async function scanPdfFile(
   const pdf = await loadingTask.promise;
 
   try {
-    // 1. Metadata
     let metaTitle = '';
     let metaAuthor = '';
     try {
       const meta = await pdf.getMetadata();
       const info = meta.info as Record<string, unknown> | undefined;
       if (info && typeof info.Title === 'string' && info.Title.trim().length > 1) {
-        const candidate = info.Title.trim();
-        // Ignore generic boilerplate titles exported by Word/Acrobat
-        if (!/^(microsoft word|untitled|document\d*)$/i.test(candidate)) {
+        const candidate = normalizeExtractedText(info.Title);
+        if (
+          candidate.length > 1 &&
+          !/^(microsoft word|untitled|document\d*)$/i.test(candidate)
+        ) {
           metaTitle = candidate;
         }
       }
       if (info && typeof info.Author === 'string') {
-        metaAuthor = info.Author.trim();
+        metaAuthor = normalizeExtractedText(info.Author);
       }
     } catch {
       // Metadata optional
@@ -386,7 +528,6 @@ export async function scanPdfFile(
 
     const title = metaTitle || cleanFileNameToTitle(file.name);
 
-    // 2. Render Cover (Page 1)
     onProgress?.({
       stage: 'cover',
       percent: 28,
@@ -394,7 +535,6 @@ export async function scanPdfFile(
     });
     const { coverBlob, coverAspectRatio } = await renderCoverThumbnail(pdf);
 
-    // 3. Extract Table of Contents
     onProgress?.({
       stage: 'outline',
       percent: 42,
@@ -432,8 +572,7 @@ export async function scanPdfFile(
 }
 
 /**
- * Lightweight single-page PDF renderer used for Phase 1 quick page inspection
- * (and foundation for the Phase 3 LRU 3D page texture renderer).
+ * Lightweight single-page PDF renderer used for quick page inspection.
  */
 export async function renderPdfPageToCanvas(
   pdfBlob: Blob,

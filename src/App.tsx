@@ -51,6 +51,7 @@ export function App() {
   const [paperWarmth, setPaperWarmth] = useState(
     DEFAULT_PREFERENCES.paperWarmth
   );
+  const [roomLight, setRoomLight] = useState(DEFAULT_PREFERENCES.roomLight);
   const [shelfMode, setShelfMode] = useState<'3d' | 'grid'>('3d');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -79,6 +80,7 @@ export function App() {
         setTheme(prefs.theme);
         setLightingMode(prefs.lightingMode);
         setPaperWarmth(prefs.paperWarmth);
+        setRoomLight(prefs.roomLight);
         document.documentElement.setAttribute('data-theme', prefs.theme);
       } catch (err) {
         console.error('Failed to load local library:', err);
@@ -352,8 +354,10 @@ export function App() {
             theme={theme}
             initialLightingMode={lightingMode}
             initialPaperWarmth={paperWarmth}
+            initialRoomLight={roomLight}
             onLightingModeChange={setLightingMode}
             onPaperWarmthChange={setPaperWarmth}
+            onRoomLightChange={setRoomLight}
             onClose={handleCloseReader}
             onBookUpdated={handleBookUpdated}
           />

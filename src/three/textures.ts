@@ -39,8 +39,8 @@ export const SHELF_THEME_PALETTES: Record<ShelfTheme, ShelfTheme3DPalette> = {
     rimLightIntensity: 0.65,
     woodRoughness: 0.52,
   },
-  'modern-minimal': {
-    // Bright museum-grade gallery studio look (luminous warm alabaster + pale matte oak)
+  'ivory-studio': {
+    // Soft alabaster museum gallery studio look (preserved original Minimal look)
     background: 0xeae6de,
     woodBase: '#e3dcd0',
     woodGrain: '#d1c7b8',
@@ -58,23 +58,24 @@ export const SHELF_THEME_PALETTES: Record<ShelfTheme, ShelfTheme3DPalette> = {
     rimLightIntensity: 0.32,
     woodRoughness: 0.76,
   },
-  'dark-walnut': {
-    background: 0x16110d,
-    woodBase: '#523929',
-    woodGrain: '#2f1f14',
-    woodHighlight: '#73533d',
-    backPanelBase: '#2d2018',
-    backPanelGrain: '#1c130e',
-    ambientColor: 0xf8e9d6,
-    ambientIntensity: 0.68,
-    envIntensity: 0.65,
-    keyLightColor: 0xffe0ad,
-    keyLightIntensity: 2.25,
-    fillLightColor: 0xc9ab88,
-    fillLightIntensity: 0.68,
-    rimLightColor: 0xf5c87e,
-    rimLightIntensity: 0.65,
-    woodRoughness: 0.48,
+  'bright-paper': {
+    // High-clarity sunlit bright studio with crisp light birch & porcelain gallery backdrop
+    background: 0xf8f9fb,
+    woodBase: '#f1ece2',
+    woodGrain: '#e2d9ca',
+    woodHighlight: '#fdfbf7',
+    backPanelBase: '#f8f9fb',
+    backPanelGrain: '#eff1f5',
+    ambientColor: 0xffffff,
+    ambientIntensity: 1.08,
+    envIntensity: 0.92,
+    keyLightColor: 0xffffff,
+    keyLightIntensity: 2.38,
+    fillLightColor: 0xf2f7ff,
+    fillLightIntensity: 0.92,
+    rimLightColor: 0xffffff,
+    rimLightIntensity: 0.48,
+    woodRoughness: 0.72,
   },
 };
 
@@ -638,31 +639,68 @@ export function applySharpTextMipBias(
   material.needsUpdate = true;
 }
 
+export interface RgssSharpUniforms {
+  uSharpen: { value: number };
+  uPaperBright: { value: number };
+  uInkDarken: { value: number };
+}
+
 /**
  * 4-Tap Rotated-Grid Supersampling (RGSS) directly on pristine Mip 0 using screen-space
- * derivatives (dFdx / dFdy). Eliminates blurry box-filtered mipmap downsampling completely
- * while keeping perspective-angled 3D text 100% crisp & alias-free from top line to bottom line!
+ * derivatives (dFdx / dFdy), combined with a real-time GPU Unsharp Mask and ink-preserving
+ * paper luminosity curve driven live by Room Light and the active reading theme.
  */
 export function applyRgssSharpTextShader(
   material: THREE.MeshStandardMaterial
-): void {
-  material.customProgramCacheKey = () => 'foliora_rgss_4tap_sharp_v1';
+): RgssSharpUniforms {
+  const uniforms: RgssSharpUniforms = {
+    uSharpen: { value: 0.52 },
+    uPaperBright: { value: 0.03 },
+    uInkDarken: { value: 0.48 },
+  };
+
+  material.customProgramCacheKey = () => 'foliora_rgss_4tap_sharp_v2';
   material.onBeforeCompile = (shader) => {
+    shader.uniforms.uSharpen = uniforms.uSharpen;
+    shader.uniforms.uPaperBright = uniforms.uPaperBright;
+    shader.uniforms.uInkDarken = uniforms.uInkDarken;
+
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <common>',
+      `#include <common>
+      uniform float uSharpen;
+      uniform float uPaperBright;
+      uniform float uInkDarken;`
+    );
+
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <map_fragment>',
       `#ifdef USE_MAP
         vec2 rgssDx = dFdx( vMapUv );
         vec2 rgssDy = dFdy( vMapUv );
+        vec4 rgssCenter = texture2D( map, vMapUv );
         vec4 rgss0 = texture2D( map, vMapUv + rgssDx * 0.125 + rgssDy * 0.375 );
         vec4 rgss1 = texture2D( map, vMapUv - rgssDx * 0.125 - rgssDy * 0.375 );
         vec4 rgss2 = texture2D( map, vMapUv + rgssDx * 0.375 - rgssDy * 0.125 );
         vec4 rgss3 = texture2D( map, vMapUv - rgssDx * 0.375 + rgssDy * 0.125 );
-        vec4 sampledDiffuseColor = ( rgss0 + rgss1 + rgss2 + rgss3 ) * 0.25;
-        diffuseColor *= sampledDiffuseColor;
+        vec4 rgssAvg = ( rgss0 + rgss1 + rgss2 + rgss3 ) * 0.25;
+
+        // Live GPU Unsharp Mask keeps small serif & Bengali strokes crisp without halo artifacts
+        vec3 sharpCol = clamp( rgssAvg.rgb + ( rgssCenter.rgb - rgssAvg.rgb ) * uSharpen, 0.0, 1.0 );
+
+        // Ink-preserving paper brightener & letterpress ink depth in linear color space
+        float pageLuma = dot( sharpCol, vec3( 0.2126, 0.7152, 0.0722 ) );
+        float inkMask = 1.0 - smoothstep( 0.08, 0.58, pageLuma );
+        float paperMask = smoothstep( 0.52, 0.92, pageLuma );
+        sharpCol = mix( sharpCol, pow( max( sharpCol, vec3( 0.0001 ) ), vec3( 1.0 + uInkDarken ) ), inkMask );
+        sharpCol = clamp( sharpCol + vec3( uPaperBright * paperMask ), 0.0, 1.0 );
+
+        diffuseColor *= vec4( sharpCol, rgssAvg.a );
       #endif`
     );
   };
   material.needsUpdate = true;
+  return uniforms;
 }
 
 /**
