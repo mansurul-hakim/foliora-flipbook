@@ -345,28 +345,28 @@ export class AmbienceRig {
     this.windowBeamMesh.visible = mode === 'window';
 
     if (mode === 'window') {
-      // Physically balanced studio daylight (crisp ivory paper + deep jet-black ink, zero blowout!)
-      this.scene.background = new THREE.Color(0xe7e3da);
-      this.scene.environmentIntensity = 0.28 * bright;
+      // Sculptural left-side studio daylight: crisp ivory paper, jet-black ink, lively 3D arch shading!
+      this.scene.background = new THREE.Color(0xe9e5dc);
+      this.scene.environmentIntensity = 0.22 * bright;
 
       this.ambientLight.color.setHex(0xffffff);
-      this.ambientLight.groundColor.setHex(0xd4cec2);
-      this.ambientLight.intensity = 0.48 * bright;
+      this.ambientLight.groundColor.setHex(0xc8c0b2);
+      this.ambientLight.intensity = 0.44 * bright;
 
-      this.keyLight.color.setHex(0xfffaf0);
-      this.keyLight.position.set(-3.6, 3.6, 6.2);
-      this.keyLight.intensity = 0.92 * bright;
+      this.keyLight.color.setHex(0xfffbf2);
+      this.keyLight.position.set(-4.6, 3.2, 5.1);
+      this.keyLight.intensity = 1.05 * bright;
 
-      this.fillLight.color.setHex(0xe8f0fa);
-      this.fillLight.position.set(4.5, -1.2, 4.8);
-      this.fillLight.intensity = 0.24;
+      this.fillLight.color.setHex(0xebf2fc);
+      this.fillLight.position.set(4.8, -1.0, 4.4);
+      this.fillLight.intensity = 0.22;
 
       this.lampSpot.visible = false;
 
-      // Clean warm alabaster tabletop matching photographic open-book gallery
+      // Warm alabaster matte gallery tabletop
       this.deskMat.map = null;
-      this.deskMat.color.setHex(0xdedad1);
-      this.deskMat.roughness = 0.92;
+      this.deskMat.color.setHex(0xe2ded5);
+      this.deskMat.roughness = 0.94;
       this.deskMat.needsUpdate = true;
     } else if (mode === 'candle') {
       this.scene.background = new THREE.Color(0x130b06);

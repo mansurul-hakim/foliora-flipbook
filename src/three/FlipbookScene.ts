@@ -9,10 +9,10 @@ import type { BookRecord, LightingMode, ShelfTheme } from '../types/book';
 import { clamp } from '../utils/format';
 import { AmbienceRig } from './ambienceRig';
 import {
+  applySharpTextMipBias,
   createHeadbandTexture,
   createLinenClothBumpTexture,
   createPaperEdgeTexture,
-  createPaperFiberBumpTexture,
   createPaperSurfaceTexture,
   createSoftContactShadowTexture,
   createWoodTexture,
@@ -39,17 +39,17 @@ export interface FlipbookSceneCallbacks {
 
 const SHEET_SEG_X = 36;
 const SHEET_SEG_Y = 12;
-const REST_SEG_X = 30;
+const REST_SEG_X = 32;
 const REST_SEG_Y = 10;
 
 /**
- * Organic open-book spine-to-fore-edge page arch curve.
- * Gently dips into the central spine valley (u=0), arches gracefully upward across the page body,
- * and settles smoothly toward the outer fore-edge (u=1) — matching real physical book mechanics.
+ * Iconic sculptural open-book "seagull-wing" arch curve.
+ * Deeply seated in the center spine valley (u=0), arching gracefully across the page,
+ * and sloping cleanly down into the fanned outer page stack (u=1).
  */
 function organicPageArch(u: number): number {
   const s = clamp(u, 0, 1);
-  return Math.sin(Math.pow(s, 0.68) * Math.PI) * 0.135 + 0.012;
+  return Math.sin(Math.pow(s, 0.62) * Math.PI) * 0.21 + 0.015;
 }
 
 function easeOutCubic(t: number): number {
@@ -57,8 +57,8 @@ function easeOutCubic(t: number): number {
 }
 
 /**
- * Builds a photorealistic curved, gently fanned 3D page-block geometry matching the exact
- * `organicPageArch(u)` profile of the resting pages, with a realistic outer fore-edge page fan!
+ * Builds a prominent sculpted, gently fanned 3D page-block geometry matching the exact
+ * `organicPageArch(u)` profile of the resting pages, with crisp layered fore-edge fanning.
  */
 function createCurvedPageStackGeometry(
   side: 'left' | 'right',
@@ -66,11 +66,10 @@ function createCurvedPageStackGeometry(
   pageH: number,
   stackDepth: number
 ): THREE.ExtrudeGeometry {
-  const steps = 22;
-  const fanExtra = Math.min(0.11, stackDepth * 0.42);
+  const steps = 18;
+  const fanExtra = clamp(stackDepth * 0.68, 0.035, 0.19);
   const sign = side === 'right' ? 1 : -1;
 
-  // Build 2D cross-section in (X, Z) — extruded along Y (page height)
   const shape = new THREE.Shape();
 
   // Top curved surface hugging cleanly underneath the open resting page
@@ -82,7 +81,7 @@ function createCurvedPageStackGeometry(
     else shape.lineTo(x, z);
   }
 
-  // Outer fanned fore-edge sloping gently outward as sheets stack toward the hardcover board
+  // Prominent fanned outer fore-edge sloping outward naturally across stacked leaves
   const outerBottomX = sign * (pageW + fanExtra);
   const bottomZ = -stackDepth;
   shape.lineTo(outerBottomX, bottomZ);
@@ -92,20 +91,18 @@ function createCurvedPageStackGeometry(
   shape.closePath();
 
   const extrude = new THREE.ExtrudeGeometry(shape, {
-    depth: pageH - 0.02,
+    depth: pageH - 0.018,
     bevelEnabled: false,
     curveSegments: 1,
   });
 
-  // +90 deg around X maps shape's +Y directly to world +Z (upward toward viewer)
-  // and extrude's Z depth to world -Y (centered vertically along page height)!
-  extrude.translate(0, 0, -(pageH - 0.02) / 2);
+  extrude.translate(0, 0, -(pageH - 0.018) / 2);
   extrude.rotateX(Math.PI / 2);
 
-  // Clean UV scaling on extruded side edges so fine paper striations align along the fanned sheets
+  // Align dense paper-sheet striations cleanly along the fanned edge & curved bottom
   const uv = extrude.attributes.uv;
   for (let i = 0; i < uv.count; i++) {
-    uv.setXY(i, uv.getX(i) * 5.5, uv.getY(i) * 0.8);
+    uv.setXY(i, uv.getX(i) * 7.5, uv.getY(i) * 0.85);
   }
   uv.needsUpdate = true;
   extrude.computeVertexNormals();
@@ -142,10 +139,9 @@ export class FlipbookScene {
   private bookGroup = new THREE.Group();
   private pageW = 2.04;
   private pageH = 2.92;
-  private maxStackDepth = 0.24;
+  private maxStackDepth = 0.28;
 
   private linenBumpTex: THREE.CanvasTexture;
-  private paperFiberBumpTex: THREE.CanvasTexture;
   private paperEdgeTex: THREE.CanvasTexture;
   private blankPaperTex: THREE.CanvasTexture;
   private coverEndpaperTex: THREE.CanvasTexture;
@@ -249,10 +245,11 @@ export class FlipbookScene {
     );
     this.pageH = 2.94;
     this.pageW = this.pageH * aspect;
+    // Substantial realistic hardcover thickness so fanned page stacks look genuinely physical
     this.maxStackDepth = clamp(
-      0.11 + Math.log10(this.pageCount + 1) * 0.085,
-      0.12,
-      0.30
+      0.20 + Math.log10(this.pageCount + 1) * 0.065,
+      0.22,
+      0.36
     );
 
     // Photorealistic neutral renderer for true ivory paper & crisp jet-black ink
@@ -329,7 +326,7 @@ export class FlipbookScene {
     const deskGeo = new THREE.PlaneGeometry(26, 20);
     this.disposables.push(deskGeo, this.deskWoodTex, this.deskMat);
     this.deskMesh = new THREE.Mesh(deskGeo, this.deskMat);
-    this.deskMesh.position.set(0, 0, -0.35);
+    this.deskMesh.position.set(0, 0, -0.42);
     this.deskMesh.receiveShadow = true;
     this.scene.add(this.deskMesh);
 
@@ -342,16 +339,14 @@ export class FlipbookScene {
       this.fillLight
     );
 
-    // PBR procedural micro-textures
+    // PBR procedural textures (clean cloth bump on boards only — ZERO bump noise over crisp text!)
     this.linenBumpTex = createLinenClothBumpTexture();
-    this.paperFiberBumpTex = createPaperFiberBumpTexture();
     this.paperEdgeTex = createPaperEdgeTexture(this.paperWarmth);
     this.blankPaperTex = createPaperSurfaceTexture();
     this.coverEndpaperTex = createPaperSurfaceTexture(this.book.title);
     this.contactShadowTex = createSoftContactShadowTexture();
     this.disposables.push(
       this.linenBumpTex,
-      this.paperFiberBumpTex,
       this.paperEdgeTex,
       this.blankPaperTex,
       this.coverEndpaperTex,
@@ -361,8 +356,8 @@ export class FlipbookScene {
     this.buildBookGeometry();
     this.scene.add(this.bookGroup);
 
-    // Subtle natural eye-level reading perspective showing curved bottom page edge & headband!
-    this.bookGroup.rotation.x = -0.095;
+    // Natural eye-level perspective revealing double-arch top/bottom silhouettes, fanned edges & headband
+    this.bookGroup.rotation.x = -0.125;
     this.bookGroup.position.y = 0.08;
 
     this.updateCameraFraming(width, height);
@@ -388,48 +383,49 @@ export class FlipbookScene {
   private buildBookGeometry(): void {
     const palette = pickBookBindingPalette(this.book.id + this.book.title);
 
-    // Cloth-bumped overhanging hardcover boards (burgundy/navy/green linen texture!)
+    // Cloth-bumped overhanging hardcover boards
     const boardMat = new THREE.MeshStandardMaterial({
       color: new THREE.Color(palette.bg),
       bumpMap: this.linenBumpTex,
-      bumpScale: 0.012,
-      roughness: 0.82,
-      metalness: 0.04,
+      bumpScale: 0.014,
+      roughness: 0.8,
+      metalness: 0.05,
       envMapIntensity: 0.45,
     });
     this.stackEdgeMat = new THREE.MeshStandardMaterial({
       map: this.paperEdgeTex,
-      roughness: 0.95,
+      roughness: 0.94,
       metalness: 0.0,
-      envMapIntensity: 0.25,
+      envMapIntensity: 0.22,
     });
     const headbandTex = createHeadbandTexture(palette.bg);
     const headbandMat = new THREE.MeshStandardMaterial({
       map: headbandTex,
-      roughness: 0.88,
+      roughness: 0.86,
       metalness: 0.0,
       envMapIntensity: 0.3,
     });
     this.disposables.push(boardMat, this.stackEdgeMat, headbandTex, headbandMat);
 
-    const boardPadW = 0.14;
-    const boardPadH = 0.14;
-    const boardThick = 0.045;
+    // Generous hardcover overhang accommodating prominent fanned outer page edges
+    const boardPadW = 0.24;
+    const boardPadH = 0.16;
+    const boardThick = 0.05;
 
-    // Grounded soft ambient occlusion shadow right beneath the open book boards
+    // Grounded soft studio contact shadow right beneath the open book boards
     const deskShadowGeo = new THREE.PlaneGeometry(
-      (this.pageW + boardPadW) * 2.24,
-      (this.pageH + boardPadH) * 1.18
+      (this.pageW + boardPadW) * 2.26,
+      (this.pageH + boardPadH) * 1.2
     );
     const deskShadowMat = new THREE.MeshBasicMaterial({
       map: this.contactShadowTex,
       transparent: true,
-      opacity: 0.48,
+      opacity: 0.5,
       depthWrite: false,
     });
     this.disposables.push(deskShadowGeo, deskShadowMat);
     this.deskShadowMesh = new THREE.Mesh(deskShadowGeo, deskShadowMat);
-    this.deskShadowMesh.position.set(0.06, -0.05, -this.maxStackDepth - 0.055);
+    this.deskShadowMesh.position.set(0.08, -0.06, -this.maxStackDepth - 0.06);
     this.bookGroup.add(this.deskShadowMesh);
 
     // Overhanging Left & Right Cloth Hardcover Boards
@@ -462,8 +458,8 @@ export class FlipbookScene {
 
     // Sculpted rounded central spine bridge connecting both hardcover boards
     const spineGeo = new THREE.CylinderGeometry(
-      0.11,
-      0.11,
+      0.12,
+      0.12,
       this.pageH + boardPadH,
       18,
       1,
@@ -473,16 +469,16 @@ export class FlipbookScene {
     );
     this.disposables.push(spineGeo);
     this.spineMesh = new THREE.Mesh(spineGeo, boardMat);
-    this.spineMesh.scale.set(1.45, 1, 0.48);
-    this.spineMesh.position.set(0, 0, -this.maxStackDepth - 0.032);
+    this.spineMesh.scale.set(1.5, 1, 0.52);
+    this.spineMesh.position.set(0, 0, -this.maxStackDepth - 0.036);
     this.spineMesh.castShadow = true;
     this.bookGroup.add(this.spineMesh);
 
-    // Authentic Woven Striped Cloth Headband (top) & Tailband (bottom) at the spine arch
+    // Prominent Braided Striped Cloth Headband (top) & Tailband (bottom)
     const bandGeo = new THREE.CylinderGeometry(
-      0.12,
-      0.12,
-      0.048,
+      0.135,
+      0.135,
+      0.056,
       18,
       1,
       true,
@@ -493,21 +489,21 @@ export class FlipbookScene {
 
     this.bottomHeadbandMesh = new THREE.Mesh(bandGeo, headbandMat);
     this.bottomHeadbandMesh.rotation.z = Math.PI;
-    this.bottomHeadbandMesh.scale.set(1.35, 1, 0.65);
+    this.bottomHeadbandMesh.scale.set(1.42, 1, 0.72);
     this.bottomHeadbandMesh.position.set(
       0,
-      -(this.pageH / 2 + 0.005),
-      -this.maxStackDepth * 0.48
+      -(this.pageH / 2 + 0.008),
+      -this.maxStackDepth * 0.45
     );
     this.bookGroup.add(this.bottomHeadbandMesh);
 
     this.topHeadbandMesh = new THREE.Mesh(bandGeo, headbandMat);
     this.topHeadbandMesh.rotation.z = Math.PI;
-    this.topHeadbandMesh.scale.set(1.35, 1, 0.65);
+    this.topHeadbandMesh.scale.set(1.42, 1, 0.72);
     this.topHeadbandMesh.position.set(
       0,
-      this.pageH / 2 + 0.005,
-      -this.maxStackDepth * 0.48
+      this.pageH / 2 + 0.008,
+      -this.maxStackDepth * 0.45
     );
     this.bookGroup.add(this.topHeadbandMesh);
 
@@ -516,7 +512,7 @@ export class FlipbookScene {
       'left',
       this.pageW,
       this.pageH,
-      0.08
+      0.1
     );
     const initRightGeo = createCurvedPageStackGeometry(
       'right',
@@ -534,16 +530,15 @@ export class FlipbookScene {
     this.rightStackMesh.receiveShadow = true;
     this.bookGroup.add(this.rightStackMesh);
 
-    // Curved Resting Left & Right Open Pages (high matte roughness + low env reflection for jet-black ink!)
+    // Ultra-crisp Resting Left & Right Open Pages (NO noisy bumpMap + -1.0 sharp mip-bias shader!)
     const leftGeo = this.createCurvedRestingPageGeometry('left');
     this.leftPageMat = new THREE.MeshStandardMaterial({
       map: this.coverEndpaperTex,
-      bumpMap: this.paperFiberBumpTex,
-      bumpScale: 0.0022,
       roughness: 0.98,
       metalness: 0.0,
-      envMapIntensity: 0.18,
+      envMapIntensity: 0.14,
     });
+    applySharpTextMipBias(this.leftPageMat, -1.0);
     this.disposables.push(leftGeo, this.leftPageMat);
     this.leftPageMesh = new THREE.Mesh(leftGeo, this.leftPageMat);
     this.leftPageMesh.receiveShadow = true;
@@ -552,18 +547,17 @@ export class FlipbookScene {
     const rightGeo = this.createCurvedRestingPageGeometry('right');
     this.rightPageMat = new THREE.MeshStandardMaterial({
       map: this.blankPaperTex,
-      bumpMap: this.paperFiberBumpTex,
-      bumpScale: 0.0022,
       roughness: 0.98,
       metalness: 0.0,
-      envMapIntensity: 0.18,
+      envMapIntensity: 0.14,
     });
+    applySharpTextMipBias(this.rightPageMat, -1.0);
     this.disposables.push(rightGeo, this.rightPageMat);
     this.rightPageMesh = new THREE.Mesh(rightGeo, this.rightPageMat);
     this.rightPageMesh.receiveShadow = true;
     this.bookGroup.add(this.rightPageMesh);
 
-    // Turning Sheet (double-face curved mesh with non-mirrored back UV)
+    // Turning Sheet (double-face curved mesh with crisp sharp mip-bias & non-mirrored back UV)
     this.turningFrontGeo = new THREE.PlaneGeometry(
       this.pageW,
       this.pageH,
@@ -585,22 +579,21 @@ export class FlipbookScene {
 
     this.turningFrontMat = new THREE.MeshStandardMaterial({
       map: this.blankPaperTex,
-      bumpMap: this.paperFiberBumpTex,
-      bumpScale: 0.002,
       roughness: 0.96,
       metalness: 0.0,
-      envMapIntensity: 0.18,
+      envMapIntensity: 0.14,
       side: THREE.FrontSide,
     });
+    applySharpTextMipBias(this.turningFrontMat, -0.9);
+
     this.turningBackMat = new THREE.MeshStandardMaterial({
       map: this.blankPaperTex,
-      bumpMap: this.paperFiberBumpTex,
-      bumpScale: 0.002,
       roughness: 0.96,
       metalness: 0.0,
-      envMapIntensity: 0.18,
+      envMapIntensity: 0.14,
       side: THREE.BackSide,
     });
+    applySharpTextMipBias(this.turningBackMat, -0.9);
 
     this.disposables.push(
       this.turningFrontGeo,

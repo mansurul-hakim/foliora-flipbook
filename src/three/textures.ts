@@ -22,22 +22,22 @@ export interface ShelfTheme3DPalette {
 
 export const SHELF_THEME_PALETTES: Record<ShelfTheme, ShelfTheme3DPalette> = {
   'warm-wooden': {
-    background: 0x261810,
-    woodBase: '#7c4f2d',
-    woodGrain: '#54321a',
-    woodHighlight: '#a16d43',
-    backPanelBase: '#452b1b',
-    backPanelGrain: '#2d1a10',
-    ambientColor: 0xfff0dc,
-    ambientIntensity: 0.72,
-    envIntensity: 0.65,
-    keyLightColor: 0xffe4bc,
-    keyLightIntensity: 2.05,
-    fillLightColor: 0xe6c8a2,
-    fillLightIntensity: 0.72,
-    rimLightColor: 0xffd394,
-    rimLightIntensity: 0.5,
-    woodRoughness: 0.56,
+    background: 0x2c1b11,
+    woodBase: '#8c5a34',
+    woodGrain: '#5d371c',
+    woodHighlight: '#b88051',
+    backPanelBase: '#573723',
+    backPanelGrain: '#3b2315',
+    ambientColor: 0xfff4e4,
+    ambientIntensity: 0.88,
+    envIntensity: 0.78,
+    keyLightColor: 0xffe8c4,
+    keyLightIntensity: 2.35,
+    fillLightColor: 0xf2d9b8,
+    fillLightIntensity: 0.88,
+    rimLightColor: 0xffd79c,
+    rimLightIntensity: 0.65,
+    woodRoughness: 0.52,
   },
   'modern-minimal': {
     // Bright museum-grade gallery studio look (luminous warm alabaster + pale matte oak)
@@ -48,33 +48,33 @@ export const SHELF_THEME_PALETTES: Record<ShelfTheme, ShelfTheme3DPalette> = {
     backPanelBase: '#ebe7df',
     backPanelGrain: '#e2ddd3',
     ambientColor: 0xffffff,
-    ambientIntensity: 0.85,
-    envIntensity: 0.78,
+    ambientIntensity: 0.88,
+    envIntensity: 0.82,
     keyLightColor: 0xfffcf5,
-    keyLightIntensity: 1.95,
+    keyLightIntensity: 2.05,
     fillLightColor: 0xf0f4fa,
-    fillLightIntensity: 0.68,
+    fillLightIntensity: 0.72,
     rimLightColor: 0xffffff,
-    rimLightIntensity: 0.3,
-    woodRoughness: 0.78,
+    rimLightIntensity: 0.32,
+    woodRoughness: 0.76,
   },
   'dark-walnut': {
-    background: 0x15100c,
-    woodBase: '#4a3324',
-    woodGrain: '#2b1c12',
-    woodHighlight: '#674935',
-    backPanelBase: '#241a14',
-    backPanelGrain: '#17100c',
-    ambientColor: 0xf4e3cc,
-    ambientIntensity: 0.58,
-    envIntensity: 0.55,
-    keyLightColor: 0xffd9a0,
-    keyLightIntensity: 2.05,
-    fillLightColor: 0xb89a78,
-    fillLightIntensity: 0.56,
-    rimLightColor: 0xf0be72,
-    rimLightIntensity: 0.55,
-    woodRoughness: 0.5,
+    background: 0x16110d,
+    woodBase: '#523929',
+    woodGrain: '#2f1f14',
+    woodHighlight: '#73533d',
+    backPanelBase: '#2d2018',
+    backPanelGrain: '#1c130e',
+    ambientColor: 0xf8e9d6,
+    ambientIntensity: 0.68,
+    envIntensity: 0.65,
+    keyLightColor: 0xffe0ad,
+    keyLightIntensity: 2.25,
+    fillLightColor: 0xc9ab88,
+    fillLightIntensity: 0.68,
+    rimLightColor: 0xf5c87e,
+    rimLightIntensity: 0.65,
+    woodRoughness: 0.48,
   },
 };
 
@@ -231,27 +231,27 @@ export function createPaperEdgeTexture(warmth = 0.2): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d');
 
   if (ctx) {
-    const r = Math.round(247 - warmth * 8);
-    const g = Math.round(244 - warmth * 12);
-    const b = Math.round(236 - warmth * 20);
+    const r = Math.round(244 - warmth * 10);
+    const g = Math.round(240 - warmth * 14);
+    const b = Math.round(232 - warmth * 20);
     ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
     ctx.fillRect(0, 0, width, height);
 
-    // Dense fine paper sheet edges (mimicking hundreds of real pages)
+    // Crisp fine paper sheet lines mimicking hundreds of stacked real book leaves
     for (let x = 0; x < width; x += 2) {
-      const wave = Math.sin(x * 0.9) * 0.5 + 0.5;
-      const irregular = ((x * 37) % 11) / 11;
-      const alpha = 0.08 + wave * 0.09 + irregular * 0.08;
-      ctx.fillStyle = `rgba(68, 56, 42, ${alpha.toFixed(3)})`;
+      const wave = Math.sin(x * 0.85) * 0.5 + 0.5;
+      const irregular = ((x * 37) % 13) / 13;
+      const alpha = 0.14 + wave * 0.15 + irregular * 0.14;
+      ctx.fillStyle = `rgba(52, 43, 33, ${alpha.toFixed(3)})`;
       ctx.fillRect(x, 0, 1, height);
     }
 
-    // Soft bevel darkening near hardcover boards
+    // Subtle fanned shading gradient from top leaf down to hardcover board
     const edgeGrad = ctx.createLinearGradient(0, 0, width, 0);
-    edgeGrad.addColorStop(0, 'rgba(30, 22, 14, 0.22)');
-    edgeGrad.addColorStop(0.08, 'rgba(30, 22, 14, 0)');
-    edgeGrad.addColorStop(0.92, 'rgba(30, 22, 14, 0)');
-    edgeGrad.addColorStop(1, 'rgba(30, 22, 14, 0.22)');
+    edgeGrad.addColorStop(0, 'rgba(28, 20, 12, 0.28)');
+    edgeGrad.addColorStop(0.12, 'rgba(28, 20, 12, 0.04)');
+    edgeGrad.addColorStop(0.88, 'rgba(28, 20, 12, 0.04)');
+    edgeGrad.addColorStop(1, 'rgba(28, 20, 12, 0.30)');
     ctx.fillStyle = edgeGrad;
     ctx.fillRect(0, 0, width, height);
   }
@@ -613,6 +613,29 @@ export function loadCoverBlobTexture(
     };
     img.src = objectUrl;
   });
+}
+
+/**
+ * Applies a subtle negative texture LOD bias (-0.9) to Three.js MeshStandardMaterial's
+ * diffuse `map` lookup so small serif text on angled 3D pages stays razor-sharp instead
+ * of dropping into blurry box-filtered lower mipmap levels.
+ */
+export function applySharpTextMipBias(
+  material: THREE.MeshStandardMaterial,
+  bias = -0.9
+): void {
+  const biasStr = bias.toFixed(2);
+  material.customProgramCacheKey = () => `foliora_sharp_mip_${biasStr}`;
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <map_fragment>',
+      `#ifdef USE_MAP
+        vec4 sampledDiffuseColor = texture2D( map, vMapUv, ${biasStr} );
+        diffuseColor *= sampledDiffuseColor;
+      #endif`
+    );
+  };
+  material.needsUpdate = true;
 }
 
 /**

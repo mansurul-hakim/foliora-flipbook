@@ -3,6 +3,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import type { BookRecord, ShelfTheme } from '../types/book';
 import { clamp } from '../utils/format';
 import {
+  applySharpTextMipBias,
   createBookSpineTexture,
   createFallbackCoverTexture,
   createHeadbandTexture,
@@ -682,10 +683,11 @@ export class BookshelfScene {
     const spineMat = new THREE.MeshStandardMaterial({
       map: spineTex,
       bumpMap: this.linenBumpTex,
-      bumpScale: 0.012,
+      bumpScale: 0.01,
       roughness: 0.72,
       metalness: 0.08,
     });
+    applySharpTextMipBias(spineMat, -0.75);
     disposables.push(spineTex, spineGeo, spineMat);
 
     const spineMesh = new THREE.Mesh(spineGeo, spineMat);
@@ -715,10 +717,11 @@ export class BookshelfScene {
     const frontFaceMat = new THREE.MeshStandardMaterial({
       map: fallbackTex,
       bumpMap: this.linenBumpTex,
-      bumpScale: 0.008,
+      bumpScale: 0.005,
       roughness: 0.56,
       metalness: 0.05,
     });
+    applySharpTextMipBias(frontFaceMat, -0.8);
     const insideCoverMat = new THREE.MeshStandardMaterial({
       color: 0xf4eee0,
       roughness: 0.9,
