@@ -11,10 +11,16 @@ export interface AmbiencePresetMeta {
 
 export const AMBIENCE_PRESETS: AmbiencePresetMeta[] = [
   {
+    id: 'room',
+    label: 'Room Light',
+    tagline: 'Clean balanced ambient room light for daily reading',
+    recommendedWarmth: 0.04,
+  },
+  {
     id: 'window',
     label: 'Window Daylight',
-    tagline: 'Crisp natural morning light & window sunbeams',
-    recommendedWarmth: 0.04,
+    tagline: 'Gentle daytime sunbeams falling through a side window',
+    recommendedWarmth: 0.1,
   },
   {
     id: 'lamp',
@@ -69,10 +75,10 @@ function createRadialGlowTexture(
 }
 
 /**
- * Generates a soft diagonal multi-pane window sunlight gobo texture that makes
- * Window Daylight unmistakably bright, airy, and directional from the left window.
+ * Generates a realistic warm-daytime multi-pane window sunbeam gobo with angled
+ * mullion shadows and soft golden morning sun falling diagonally from a side window.
  */
-function createWindowSunbeamTexture(): THREE.CanvasTexture {
+function createWindowSunbeamTexture(warmSun = false): THREE.CanvasTexture {
   const w = 512;
   const h = 512;
   const canvas = document.createElement('canvas');
@@ -84,25 +90,32 @@ function createWindowSunbeamTexture(): THREE.CanvasTexture {
     ctx.clearRect(0, 0, w, h);
 
     const sunGrad = ctx.createLinearGradient(0, 0, w * 0.96, h * 0.88);
-    sunGrad.addColorStop(0, 'rgba(255, 253, 244, 0.56)');
-    sunGrad.addColorStop(0.42, 'rgba(250, 252, 255, 0.30)');
-    sunGrad.addColorStop(0.82, 'rgba(242, 248, 255, 0.08)');
-    sunGrad.addColorStop(1, 'rgba(242, 248, 255, 0)');
+    if (warmSun) {
+      sunGrad.addColorStop(0, 'rgba(255, 240, 200, 0.78)');
+      sunGrad.addColorStop(0.45, 'rgba(255, 232, 185, 0.44)');
+      sunGrad.addColorStop(0.84, 'rgba(255, 224, 170, 0.14)');
+      sunGrad.addColorStop(1, 'rgba(255, 224, 170, 0)');
+    } else {
+      sunGrad.addColorStop(0, 'rgba(255, 253, 244, 0.56)');
+      sunGrad.addColorStop(0.42, 'rgba(250, 252, 255, 0.30)');
+      sunGrad.addColorStop(0.82, 'rgba(242, 248, 255, 0.08)');
+      sunGrad.addColorStop(1, 'rgba(242, 248, 255, 0)');
+    }
 
     ctx.save();
-    ctx.translate(w * 0.45, h * 0.45);
-    ctx.rotate(-0.28);
-    ctx.translate(-w * 0.45, -h * 0.45);
+    ctx.translate(w * 0.46, h * 0.46);
+    ctx.rotate(warmSun ? -0.36 : -0.28);
+    ctx.translate(-w * 0.46, -h * 0.46);
 
     ctx.fillStyle = sunGrad;
     const panes = [
-      [18, 18, 206, 200],
-      [252, 18, 206, 200],
-      [18, 246, 206, 200],
-      [252, 246, 206, 200],
+      [14, 14, 198, 194],
+      [252, 14, 198, 194],
+      [14, 248, 198, 194],
+      [252, 248, 198, 194],
     ];
 
-    ctx.filter = 'blur(14px)';
+    ctx.filter = warmSun ? 'blur(10px)' : 'blur(14px)';
     for (const [x, y, pw, ph] of panes) {
       ctx.fillRect(x, y, pw, ph);
     }
@@ -370,8 +383,12 @@ export class AmbienceRig {
 
   private windowBeamMesh: THREE.Mesh;
   private windowBeamMat: THREE.MeshBasicMaterial;
+  private windowSunDeskMesh: THREE.Mesh;
+  private windowSunDeskMat: THREE.MeshBasicMaterial;
+  private windowPageBeamMesh: THREE.Mesh;
+  private windowPageBeamMat: THREE.MeshBasicMaterial;
 
-  private mode: LightingMode = 'lamp';
+  private mode: LightingMode = 'room';
   private roomLight = 0.72;
   private theme: ShelfTheme = 'warm-wooden';
   private disposables: Array<{ dispose: () => void }> = [];
@@ -638,8 +655,8 @@ export class AmbienceRig {
     this.candleGroup.visible = false;
     this.scene.add(this.candleGroup);
 
-    // 3. Diagonal Window Sunlight Beam Gobo Plane
-    const beamTex = createWindowSunbeamTexture();
+    // 3. Soft Room Light ambient beam plane (exact previous lighting preserved for Room Light mode)
+    const beamTex = createWindowSunbeamTexture(false);
     const beamGeo = new THREE.PlaneGeometry(12.2, 8.8);
     this.windowBeamMat = new THREE.MeshBasicMaterial({
       map: beamTex,
@@ -652,6 +669,34 @@ export class AmbienceRig {
     this.windowBeamMesh.position.set(-1.7, 0.45, -0.34);
     this.windowBeamMesh.visible = false;
     this.scene.add(this.windowBeamMesh);
+
+    // 4. Realistic Sunlit Window Daylight: warm multi-pane sunbeam across desk + subtle grazing sun-shaft over upper-left book corner
+    const warmSunTex = createWindowSunbeamTexture(true);
+    const warmDeskGeo = new THREE.PlaneGeometry(13.0, 9.4);
+    this.windowSunDeskMat = new THREE.MeshBasicMaterial({
+      map: warmSunTex,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.windowSunDeskMesh = new THREE.Mesh(warmDeskGeo, this.windowSunDeskMat);
+    this.windowSunDeskMesh.position.set(-1.35, 0.55, -0.35);
+    this.windowSunDeskMesh.visible = false;
+    this.scene.add(this.windowSunDeskMesh);
+
+    const pageBeamGeo = new THREE.PlaneGeometry(7.2, 5.4);
+    this.windowPageBeamMat = new THREE.MeshBasicMaterial({
+      map: warmSunTex,
+      transparent: true,
+      opacity: 0.14,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.windowPageBeamMesh = new THREE.Mesh(pageBeamGeo, this.windowPageBeamMat);
+    this.windowPageBeamMesh.position.set(-0.95, 0.48, 0.3);
+    this.windowPageBeamMesh.visible = false;
+    this.scene.add(this.windowPageBeamMesh);
 
     this.disposables.push(
       lampVigTex,
@@ -683,7 +728,12 @@ export class AmbienceRig {
       poolMat,
       beamTex,
       beamGeo,
-      this.windowBeamMat
+      this.windowBeamMat,
+      warmSunTex,
+      warmDeskGeo,
+      this.windowSunDeskMat,
+      pageBeamGeo,
+      this.windowPageBeamMat
     );
   }
 
@@ -692,16 +742,17 @@ export class AmbienceRig {
     layoutMode: ReaderLayoutMode,
     pageW: number,
     roomLight: number,
-    theme: ShelfTheme = this.theme
+    theme: ShelfTheme = this.theme,
+    pageH = 2.94
   ): void {
     this.mode = mode;
     this.roomLight = roomLight;
     this.theme = theme;
 
-    // Place freestanding candle cleanly outside the left book board with generous wooden desk space
+    // Desktop spread: candle cleanly to the left of the book; Mobile portrait: candle cleanly ABOVE the book!
     if (layoutMode === 'single') {
-      this.candleGroup.position.set(-pageW * 0.56, 1.08, -0.415);
-      this.candleGroup.scale.setScalar(0.84);
+      this.candleGroup.position.set(-0.18, pageH * 0.5 + 0.52, -0.415);
+      this.candleGroup.scale.setScalar(0.86);
     } else {
       this.candleGroup.position.set(-pageW - 0.56, 0.36, -0.415);
       this.candleGroup.scale.setScalar(0.96);
@@ -710,13 +761,13 @@ export class AmbienceRig {
     const lightScale = 0.46 + roomLight * 0.84;
 
     this.candleGroup.visible = mode === 'candle';
-    this.windowBeamMesh.visible = mode === 'window';
+    this.windowBeamMesh.visible = mode === 'room';
+    this.windowSunDeskMesh.visible = mode === 'window';
+    this.windowPageBeamMesh.visible = mode === 'window';
     this.lampVignetteMesh.visible = mode === 'lamp';
 
-    if (mode === 'window') {
-      // WINDOW DAYLIGHT: Crisp cool-white directional morning sun from the left window!
-      // Distinct per theme (Dark Mahogany Study / Medium Warm Sandstone / Crisp Cool Slate-Mist)
-      // — desk is ALWAYS softly darker than the open book so 100% focus stays on the pages!
+    if (mode === 'room') {
+      // ROOM LIGHT: Exact preserved crisp balanced daylight (unchanged from previous Window Daylight!)
       if (theme === 'warm-wooden') {
         this.scene.background = new THREE.Color(0x2e1f15);
         this.deskMat.map = this.deskWoodTex;
@@ -732,7 +783,6 @@ export class AmbienceRig {
         this.ambientLight.groundColor.setHex(0xa89b87);
         this.windowBeamMat.opacity = 0.72;
       } else {
-        // 'bright-paper' — Soft cool slate-mist desk (darker than luminous bright pages so book owns focus!)
         this.scene.background = new THREE.Color(0xc8d2de);
         this.deskMat.map = null;
         this.deskMat.color.setHex(0xbfc9d6);
@@ -750,17 +800,70 @@ export class AmbienceRig {
       this.ambientLight.color.setHex(0xf4f9ff);
       this.ambientLight.intensity = 0.5 * lightScale * themeBoost;
 
-      // Crisp morning daylight key from far left window
       this.keyLight.color.setHex(0xfafcff);
       this.keyLight.position.set(-5.8, 3.6, 4.7);
       this.keyLight.intensity = 1.18 * lightScale * themeBoost;
 
-      // Cool natural sky bounce fill from opposite side
       this.fillLight.color.setHex(0xd8e8ff);
       this.fillLight.position.set(5.2, -0.8, 4.4);
       this.fillLight.intensity = 0.34 * lightScale;
 
       this.lampSpot.visible = false;
+    } else if (mode === 'window') {
+      // WINDOW DAYLIGHT: Realistic daytime sunlit window — gentle golden-white morning sun streaming diagonally across the book!
+      if (theme === 'warm-wooden') {
+        this.scene.background = new THREE.Color(0x3a2617);
+        this.deskMat.map = this.deskWoodTex;
+        this.deskMat.color.setHex(0x886240);
+        this.deskMat.roughness = 0.78;
+        this.ambientLight.groundColor.setHex(0x523924);
+        this.windowSunDeskMat.opacity = 0.72;
+        this.windowPageBeamMat.opacity = 0.13;
+      } else if (theme === 'ivory-studio') {
+        this.scene.background = new THREE.Color(0xd2c4ae);
+        this.deskMat.map = null;
+        this.deskMat.color.setHex(0xc8b89f);
+        this.deskMat.roughness = 0.92;
+        this.ambientLight.groundColor.setHex(0xb5a48c);
+        this.windowSunDeskMat.opacity = 0.85;
+        this.windowPageBeamMat.opacity = 0.14;
+      } else {
+        this.scene.background = new THREE.Color(0xd3dce4);
+        this.deskMat.map = null;
+        this.deskMat.color.setHex(0xc9d2db);
+        this.deskMat.roughness = 0.9;
+        this.ambientLight.groundColor.setHex(0xbec8d2);
+        this.windowSunDeskMat.opacity = 0.9;
+        this.windowPageBeamMat.opacity = 0.13;
+      }
+      this.deskMat.needsUpdate = true;
+
+      const themeBoost =
+        theme === 'bright-paper' ? 1.12 : theme === 'ivory-studio' ? 1.04 : 0.98;
+
+      this.scene.environmentIntensity = 0.24 * lightScale * themeBoost;
+
+      // Natural daytime sky hemisphere + warm sunlit floor bounce
+      this.ambientLight.color.setHex(0xfff6e5);
+      this.ambientLight.intensity = 0.42 * lightScale * themeBoost;
+
+      // Low-angle diagonal warm natural morning sun from the side window
+      this.keyLight.color.setHex(0xffeed0);
+      this.keyLight.position.set(-6.8, 4.4, 3.8);
+      this.keyLight.intensity = 1.32 * lightScale * themeBoost;
+
+      // Cool blue outdoor sky fill bouncing from the shadowed opposite side
+      this.fillLight.color.setHex(0xc8dfff);
+      this.fillLight.position.set(5.6, -1.2, 4.2);
+      this.fillLight.intensity = 0.36 * lightScale;
+
+      // Soft warm sun-patch spotlight casting a gentle sunlit window glow onto the left/center spread
+      this.lampSpot.visible = true;
+      this.lampSpot.color.setHex(0xffe9be);
+      this.lampSpot.position.set(-3.2, 2.5, 4.4);
+      this.lampSpot.intensity = 0.95 * lightScale * themeBoost;
+      this.lampSpot.angle = Math.PI / 2.6;
+      this.lampSpot.penumbra = 0.88;
     } else if (mode === 'candle') {
       // CANDLELIGHT: Exact beloved warm flickering candlelight ambience
       this.scene.background = new THREE.Color(0x130b06);
@@ -929,6 +1032,8 @@ export class AmbienceRig {
     this.scene.remove(this.lampVignetteMesh);
     this.scene.remove(this.candleGroup);
     this.scene.remove(this.windowBeamMesh);
+    this.scene.remove(this.windowSunDeskMesh);
+    this.scene.remove(this.windowPageBeamMesh);
     for (const item of this.disposables) {
       item.dispose();
     }

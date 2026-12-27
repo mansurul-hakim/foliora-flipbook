@@ -2,16 +2,20 @@ import {
   AlertCircle,
   BookMarked,
   Check,
+  FileImage,
   FileUp,
   ListTree,
   Plus,
+  Shuffle,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { saveBookWithPdf } from '../db/database';
 import { useObjectUrl } from '../hooks/useObjectUrl';
-import { scanPdfFile } from '../services/pdfScanner';
+import { generateModernCoverBlob } from '../services/coverGenerator';
+import { renderPdfPageAsCover, scanPdfFile } from '../services/pdfScanner';
 import type {
   BookRecord,
   ScannedPdfResult,
@@ -51,7 +55,16 @@ export function BookUploadModal({
   const [toc, setToc] = useState<TocItem[]>([]);
   const [isSaving, setIsSaving] = useState(false);
 
-  const coverUrl = useObjectUrl(scanned?.coverBlob ?? null);
+  // Cover customization: defaults to modern readable designer cover; user may optionally pick any PDF page
+  const [coverMode, setCoverMode] = useState<'modern' | 'pdf-page'>('modern');
+  const [coverSeed, setCoverSeed] = useState<number>(() =>
+    Math.floor(Math.random() * 100000)
+  );
+  const [coverPageNum, setCoverPageNum] = useState<number>(1);
+  const [activeCoverBlob, setActiveCoverBlob] = useState<Blob | null>(null);
+  const [isUpdatingCover, setIsUpdatingCover] = useState(false);
+
+  const coverUrl = useObjectUrl(activeCoverBlob ?? scanned?.coverBlob ?? null);
 
   async function processFile(file: File) {
     if (
@@ -65,6 +78,9 @@ export function BookUploadModal({
     setError(null);
     setSelectedFile(file);
     setScanned(null);
+    setCoverMode('modern');
+    setCoverPageNum(1);
+    setActiveCoverBlob(null);
     setProgress({
       stage: 'loading',
       percent: 8,
@@ -77,6 +93,7 @@ export function BookUploadModal({
       setTitle(result.title);
       setAuthor(result.author);
       setToc(result.toc);
+      setActiveCoverBlob(result.coverBlob);
       setProgress(null);
     } catch (err) {
       console.error('PDF scan failed:', err);
@@ -101,6 +118,7 @@ export function BookUploadModal({
         setTitle(result.title);
         setAuthor(result.author);
         setToc(result.toc);
+        setActiveCoverBlob(result.coverBlob);
         setProgress(null);
       })
       .catch((err) => {
@@ -117,6 +135,46 @@ export function BookUploadModal({
       cancelled = true;
     };
   }, [initialFile]);
+
+  // Live-update modern cover whenever title, author, or design seed changes
+  useEffect(() => {
+    if (!scanned || coverMode !== 'modern') return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void generateModernCoverBlob(
+        title.trim() || scanned.title,
+        author.trim(),
+        coverSeed
+      ).then((blob) => {
+        if (!cancelled && blob) {
+          setActiveCoverBlob(blob);
+        }
+      });
+    }, 120);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [scanned, coverMode, title, author, coverSeed]);
+
+  async function handleSelectPdfPageCover(pageNum: number) {
+    if (!selectedFile || !scanned) return;
+    const safePage = clamp(Math.round(pageNum), 1, scanned.pageCount);
+    setCoverPageNum(safePage);
+    setCoverMode('pdf-page');
+    setIsUpdatingCover(true);
+    try {
+      const { coverBlob } = await renderPdfPageAsCover(selectedFile, safePage);
+      if (coverBlob) {
+        setActiveCoverBlob(coverBlob);
+      }
+    } catch (err) {
+      console.error('Failed to extract PDF page cover:', err);
+    } finally {
+      setIsUpdatingCover(false);
+    }
+  }
 
   function handleAddTocRow() {
     if (!scanned) return;
@@ -163,6 +221,20 @@ export function BookUploadModal({
     setError(null);
 
     try {
+      const finalTitle = title.trim() || scanned.title;
+      const finalAuthor = author.trim();
+
+      // Guarantee the saved cover matches the final chosen cover mode and title
+      let finalCoverBlob = activeCoverBlob ?? scanned.coverBlob;
+      if (coverMode === 'modern') {
+        const fresh = await generateModernCoverBlob(
+          finalTitle,
+          finalAuthor,
+          coverSeed
+        );
+        if (fresh) finalCoverBlob = fresh;
+      }
+
       const cleanedToc = toc
         .map((item) => ({
           ...item,
@@ -174,12 +246,12 @@ export function BookUploadModal({
       const now = Date.now();
       const newBook: BookRecord = {
         id: generateId(),
-        title: title.trim() || scanned.title,
-        author: author.trim(),
+        title: finalTitle,
+        author: finalAuthor,
         fileName: scanned.fileName,
         fileSize: scanned.fileSize,
         pageCount: scanned.pageCount,
-        coverBlob: scanned.coverBlob,
+        coverBlob: finalCoverBlob,
         coverAspectRatio: scanned.coverAspectRatio,
         toc: cleanedToc,
         tocSource:
@@ -310,15 +382,88 @@ export function BookUploadModal({
           {scanned && !progress && (
             <>
               <div className="review-grid">
-                <div className="cover-preview-frame">
-                  {coverUrl ? (
-                    <img src={coverUrl} alt={`Cover of ${title}`} />
+                <div className="cover-preview-col">
+                  <div
+                    className="cover-preview-frame"
+                    style={{
+                      opacity: isUpdatingCover ? 0.68 : 1,
+                      transition: 'opacity 150ms ease',
+                    }}
+                  >
+                    {coverUrl ? (
+                      <img src={coverUrl} alt={`Cover of ${title}`} />
+                    ) : (
+                      <div className="book-cover-fallback">
+                        <span className="book-cover-fallback-title">
+                          {title}
+                        </span>
+                      </div>
+                    )}
+                    <div className="book-spine-groove" />
+                  </div>
+
+                  <div
+                    className="cover-mode-bar"
+                    role="group"
+                    aria-label="Cover source"
+                  >
+                    <button
+                      id="btn-cover-modern"
+                      type="button"
+                      aria-pressed={coverMode === 'modern'}
+                      className={`cover-mode-chip ${coverMode === 'modern' ? 'active' : ''}`}
+                      onClick={() => setCoverMode('modern')}
+                    >
+                      <Sparkles size={12} />
+                      <span>Modern</span>
+                    </button>
+                    <button
+                      id="btn-cover-pdf-page"
+                      type="button"
+                      aria-pressed={coverMode === 'pdf-page'}
+                      className={`cover-mode-chip ${coverMode === 'pdf-page' ? 'active' : ''}`}
+                      onClick={() => void handleSelectPdfPageCover(coverPageNum)}
+                    >
+                      <FileImage size={12} />
+                      <span>PDF Page</span>
+                    </button>
+                  </div>
+
+                  {coverMode === 'modern' ? (
+                    <button
+                      id="btn-shuffle-cover"
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{
+                        width: '100%',
+                        padding: '0.35rem 0.55rem',
+                        fontSize: '0.75rem',
+                      }}
+                      onClick={() => setCoverSeed((s) => s + 17)}
+                    >
+                      <Shuffle size={12} />
+                      <span>New Design</span>
+                    </button>
                   ) : (
-                    <div className="book-cover-fallback">
-                      <span className="book-cover-fallback-title">{title}</span>
+                    <div className="cover-page-picker">
+                      <label htmlFor="input-cover-page">Page</label>
+                      <input
+                        id="input-cover-page"
+                        type="number"
+                        min={1}
+                        max={scanned.pageCount}
+                        value={coverPageNum}
+                        disabled={isSaving}
+                        className="text-input"
+                        onChange={(e) => {
+                          const p = parseInt(e.target.value, 10);
+                          if (!Number.isNaN(p)) {
+                            void handleSelectPdfPageCover(p);
+                          }
+                        }}
+                      />
                     </div>
                   )}
-                  <div className="book-spine-groove" />
                 </div>
 
                 <div

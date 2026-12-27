@@ -1,6 +1,6 @@
 export type ShelfTheme = 'warm-wooden' | 'ivory-studio' | 'bright-paper';
 
-export type LightingMode = 'candle' | 'window' | 'lamp' | 'dark';
+export type LightingMode = 'room' | 'window' | 'lamp' | 'candle' | 'dark';
 
 export type SyncStatus = 'local' | 'synced' | 'pending' | 'cloud-only';
 

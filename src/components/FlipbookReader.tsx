@@ -8,6 +8,7 @@ import {
   Flame,
   LampDesk,
   LayoutGrid,
+  Lightbulb,
   ListTree,
   Moon,
   Pencil,
@@ -16,6 +17,7 @@ import {
   RotateCcw,
   Sun,
   Trash2,
+  Trees,
   Volume2,
   VolumeX,
   X,
@@ -51,6 +53,89 @@ function parsePageInput(raw: string): number {
   return parseInt(ascii, 10);
 }
 
+interface PageThumbnailTileProps {
+  session: PdfBookSession | null;
+  pageNum: number;
+  isActive: boolean;
+  chapterTitle?: string;
+  onSelect: (pageNum: number) => void;
+}
+
+function PageThumbnailTile({
+  session,
+  pageNum,
+  isActive,
+  chapterTitle,
+  onSelect,
+}: PageThumbnailTileProps) {
+  const tileRef = useRef<HTMLButtonElement>(null);
+  const [thumbUrl, setThumbUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!session || !tileRef.current) return;
+    let cancelled = false;
+    let observer: IntersectionObserver | null = null;
+
+    const loadThumb = () => {
+      void session.getPageThumbnailUrl(pageNum, 210).then((url) => {
+        if (!cancelled && url) setThumbUrl(url);
+      });
+    };
+
+    if (typeof IntersectionObserver !== 'undefined') {
+      observer = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((e) => e.isIntersecting)) {
+            observer?.disconnect();
+            loadThumb();
+          }
+        },
+        { rootMargin: '120px' }
+      );
+      observer.observe(tileRef.current);
+    } else {
+      loadThumb();
+    }
+
+    return () => {
+      cancelled = true;
+      observer?.disconnect();
+    };
+  }, [session, pageNum]);
+
+  return (
+    <button
+      ref={tileRef}
+      type="button"
+      className={`reader-page-tile ${isActive ? 'active' : ''}`}
+      title={
+        chapterTitle
+          ? `Page ${pageNum} — ${chapterTitle}`
+          : `Go to page ${pageNum}`
+      }
+      aria-current={isActive ? 'page' : undefined}
+      onClick={() => onSelect(pageNum)}
+    >
+      <span className="reader-page-thumb-frame">
+        {thumbUrl ? (
+          <img
+            src={thumbUrl}
+            alt={`Page ${pageNum} preview`}
+            loading="lazy"
+            decoding="async"
+          />
+        ) : (
+          <span className="reader-page-thumb-placeholder">{pageNum}</span>
+        )}
+        {chapterTitle && (
+          <span className="reader-page-tile-dot" aria-hidden="true" />
+        )}
+      </span>
+      <span className="reader-page-tile-label">Page {pageNum}</span>
+    </button>
+  );
+}
+
 interface FlipbookReaderProps {
   book: BookRecord;
   theme: ShelfTheme;
@@ -66,6 +151,8 @@ interface FlipbookReaderProps {
 
 function getLightingIcon(mode: LightingMode) {
   switch (mode) {
+    case 'room':
+      return <Lightbulb size={16} />;
     case 'candle':
       return <Flame size={16} />;
     case 'window':
@@ -94,6 +181,7 @@ export function FlipbookReader({
   const sessionRef = useRef<PdfBookSession | null>(null);
   const idleTimerRef = useRef<number | null>(null);
 
+  const [pdfSession, setPdfSession] = useState<PdfBookSession | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -117,12 +205,14 @@ export function FlipbookReader({
   const [isAmbienceOpen, setIsAmbienceOpen] = useState(false);
   const [pageJumpInput, setPageJumpInput] = useState('');
 
-  // Real-time 3D Environment & Lighting Mode state
+  // Real-time 3D Environment, Lighting & Audio state
   const [lightingMode, setLightingMode] =
     useState<LightingMode>(initialLightingMode);
   const [paperWarmth, setPaperWarmth] = useState(initialPaperWarmth);
   const [roomLight, setRoomLight] = useState(initialRoomLight);
   const [soundEnabled, setSoundEnabled] = useState(false);
+  const [natureEnabled, setNatureEnabled] = useState(false);
+  const [natureVolume, setNatureVolume] = useState(0.45);
 
   // Inline TOC / Info Editor inside TOC drawer
   const [isEditingToc, setIsEditingToc] = useState(false);
@@ -226,6 +316,7 @@ export function FlipbookReader({
         scene.setLightingMode(initialLightingMode);
         scene.applyReadingComfort(initialPaperWarmth, initialRoomLight);
         sceneRef.current = scene;
+        setPdfSession(session);
         setIsLoading(false);
       } catch (err) {
         console.error('Failed to open 3D flipbook reader:', err);
@@ -240,9 +331,10 @@ export function FlipbookReader({
 
     return () => {
       cancelled = true;
-      ambientAudio.setEnabled(false);
+      ambientAudio.stopAll();
       sceneRef.current?.dispose();
       sceneRef.current = null;
+      setPdfSession(null);
       const oldSession = sessionRef.current;
       sessionRef.current = null;
       if (oldSession) {
@@ -349,6 +441,18 @@ export function FlipbookReader({
     const next = !soundEnabled;
     setSoundEnabled(next);
     ambientAudio.setEnabled(next);
+  }
+
+  function handleToggleNatureSound() {
+    const next = !natureEnabled;
+    setNatureEnabled(next);
+    ambientAudio.setNatureVolume(natureVolume);
+    ambientAudio.setNatureEnabled(next);
+  }
+
+  function handleNatureVolumeChange(nextVol: number) {
+    setNatureVolume(nextVol);
+    ambientAudio.setNatureVolume(nextVol);
   }
 
   function handleToggleLayout() {
@@ -893,31 +997,19 @@ export function FlipbookReader({
                   pageNum === readerState.rightPage;
                 const chapterTitle = tocPageMap.get(pageNum);
                 return (
-                  <button
+                  <PageThumbnailTile
                     key={pageNum}
-                    type="button"
-                    className={`reader-page-tile ${isActive ? 'active' : ''}`}
-                    title={
-                      chapterTitle
-                        ? `Page ${pageNum} — ${chapterTitle}`
-                        : `Go to page ${pageNum}`
-                    }
-                    aria-current={isActive ? 'page' : undefined}
-                    onClick={() => {
-                      sceneRef.current?.goToPage(pageNum, true);
+                    session={pdfSession}
+                    pageNum={pageNum}
+                    isActive={isActive}
+                    chapterTitle={chapterTitle}
+                    onSelect={(targetPage) => {
+                      sceneRef.current?.goToPage(targetPage, true);
                       if (window.innerWidth < 860) {
                         setIsPagesOpen(false);
                       }
                     }}
-                  >
-                    <span>{pageNum}</span>
-                    {chapterTitle && (
-                      <span
-                        className="reader-page-tile-dot"
-                        aria-hidden="true"
-                      />
-                    )}
-                  </button>
+                  />
                 );
               })}
             </nav>
@@ -1025,6 +1117,38 @@ export function FlipbookReader({
                 Page-Flip Sound: <strong>{soundEnabled ? 'On' : 'Off'}</strong>
               </span>
             </button>
+
+            <button
+              id="btn-toggle-nature-sound"
+              type="button"
+              className={`ambience-sound-toggle ${natureEnabled ? 'active' : ''}`}
+              aria-pressed={natureEnabled}
+              onClick={handleToggleNatureSound}
+            >
+              <Trees size={15} />
+              <span>
+                Calm Nature Sound:{' '}
+                <strong>{natureEnabled ? 'On' : 'Off'}</strong>
+              </span>
+            </button>
+
+            <div className="nature-volume-box">
+              <label className="field-label" htmlFor="slider-nature-volume">
+                Nature Volume ({Math.round(natureVolume * 100)}%)
+              </label>
+              <input
+                id="slider-nature-volume"
+                type="range"
+                min={0}
+                max={1}
+                step={0.02}
+                value={natureVolume}
+                className="reader-scrubber"
+                onChange={(e) =>
+                  handleNatureVolumeChange(parseFloat(e.target.value))
+                }
+              />
+            </div>
           </div>
         </aside>
       )}

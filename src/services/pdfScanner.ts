@@ -8,6 +8,7 @@ import type {
   TocSource,
 } from '../types/book';
 import { clamp, cleanFileNameToTitle, generateId } from '../utils/format';
+import { generateModernCoverBlob } from './coverGenerator';
 
 // Bundle the worker locally via Vite `?url` so scanning works 100% offline.
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -104,13 +105,15 @@ async function canvasToCompressedBlob(
 }
 
 /**
- * Renders page 1 of a PDF document into a crisp, lightweight cover thumbnail.
+ * Renders any 1-based page of a PDF document into a crisp cover thumbnail Blob.
  */
 async function renderCoverThumbnail(
   pdf: PDFDocumentProxy,
+  pageNumber = 1,
   targetWidth = 760
 ): Promise<{ coverBlob: Blob | null; coverAspectRatio: number }> {
-  const page = await pdf.getPage(1);
+  const safePage = clamp(Math.round(pageNumber), 1, pdf.numPages);
+  const page = await pdf.getPage(safePage);
   const baseViewport = page.getViewport({ scale: 1 });
   const aspectRatio =
     baseViewport.height > 0 ? baseViewport.width / baseViewport.height : 0.707;
@@ -138,6 +141,25 @@ async function renderCoverThumbnail(
   canvas.height = 0;
 
   return { coverBlob, coverAspectRatio: aspectRatio };
+}
+
+/**
+ * Extracts a specific PDF page (Page 1 or any chosen page) as a book cover Blob
+ * when the user explicitly selects a PDF page cover during upload.
+ */
+export async function renderPdfPageAsCover(
+  pdfBlob: Blob,
+  pageNumber: number,
+  targetWidth = 760
+): Promise<{ coverBlob: Blob | null; coverAspectRatio: number }> {
+  const buffer = await pdfBlob.arrayBuffer();
+  const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(buffer) });
+  const pdf = await loadingTask.promise;
+  try {
+    return await renderCoverThumbnail(pdf, pageNumber, targetWidth);
+  } finally {
+    await loadingTask.destroy();
+  }
 }
 
 /**
@@ -531,9 +553,27 @@ export async function scanPdfFile(
     onProgress?.({
       stage: 'cover',
       percent: 28,
-      message: 'Rendering book cover…',
+      message: 'Designing crisp book cover…',
     });
-    const { coverBlob, coverAspectRatio } = await renderCoverThumbnail(pdf);
+
+    let coverAspectRatio = 0.71;
+    try {
+      const p1 = await pdf.getPage(1);
+      const vp = p1.getViewport({ scale: 1 });
+      if (vp.height > 0) {
+        coverAspectRatio = clamp(vp.width / vp.height, 0.58, 0.88);
+      }
+      p1.cleanup();
+    } catch {
+      coverAspectRatio = 0.71;
+    }
+
+    const randomDesignSeed = Math.floor(Math.random() * 100000);
+    const coverBlob = await generateModernCoverBlob(
+      title,
+      metaAuthor,
+      randomDesignSeed
+    );
 
     onProgress?.({
       stage: 'outline',

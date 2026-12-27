@@ -340,42 +340,138 @@ export function createSoftContactShadowTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Generates a bright, crisp natural ivory paper surface texture for endpapers & blank pages.
+ * Generates a razor-sharp 1400x2000 uncoated ivory book paper texture for endpapers,
+ * blank pages, and the opening left half-title flyleaf page (zero mipmap blur!).
  */
 export function createPaperSurfaceTexture(
-  label?: string
+  label?: string,
+  author?: string,
+  pageCount?: number
 ): THREE.CanvasTexture {
-  const width = 640;
-  const height = 900;
+  const width = label ? 1400 : 768;
+  const height = label ? 2000 : 1080;
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d');
 
   if (ctx) {
-    ctx.fillStyle = '#faf8f2';
+    // Smooth uncoated offset book-paper base matching getRealBookPaperCanvas()
+    ctx.fillStyle = '#f8f5ee';
     ctx.fillRect(0, 0, width, height);
 
-    for (let i = 0; i < 700; i++) {
-      const x = (i * 197) % width;
-      const y = (i * 313) % height;
+    // Subtle fine isotropic matte paper tooth
+    const specks = label ? 2400 : 800;
+    for (let i = 0; i < specks; i++) {
+      const x = (i * 9973) % width;
+      const y = (i * 7919) % height;
       ctx.fillStyle =
         i % 2 === 0
-          ? 'rgba(130, 112, 88, 0.035)'
-          : 'rgba(255, 255, 255, 0.35)';
+          ? 'rgba(148, 134, 112, 0.032)'
+          : 'rgba(255, 255, 255, 0.25)';
       ctx.fillRect(x, y, 2, 2);
     }
 
+    // Gentle spine-valley ambient shading along the right edge of the left flyleaf
     if (label) {
-      ctx.fillStyle = '#5a4e40';
-      ctx.font = 'italic 26px "Cormorant Garamond", Georgia, serif';
+      const spineGrad = ctx.createLinearGradient(width * 0.84, 0, width, 0);
+      spineGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      spineGrad.addColorStop(0.65, 'rgba(42, 32, 20, 0.045)');
+      spineGrad.addColorStop(1, 'rgba(28, 20, 12, 0.14)');
+      ctx.fillStyle = spineGrad;
+      ctx.fillRect(width * 0.84, 0, width * 0.16, height);
+
+      const cx = width * 0.48;
+      const maxTextW = width * 0.72;
+
+      // Delicate classic half-title ornament rule above title
+      ctx.strokeStyle = 'rgba(72, 58, 42, 0.34)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(cx - 140, height * 0.34);
+      ctx.lineTo(cx + 140, height * 0.34);
+      ctx.stroke();
+
+      // Tiny centered publisher diamond fleuron
+      ctx.fillStyle = 'rgba(92, 72, 48, 0.55)';
+      ctx.save();
+      ctx.translate(cx, height * 0.34);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillRect(-7, -7, 14, 14);
+      ctx.restore();
+
+      // Smart multi-line crisp dark ink typography (supports English & Bengali cleanly!)
+      const cleaned = label.trim();
+      let fontSize =
+        cleaned.length <= 18 ? 92 : cleaned.length <= 36 ? 78 : 64;
+      ctx.fillStyle = '#1b1713';
       ctx.textAlign = 'center';
-      ctx.fillText(label, width / 2, height / 2, width - 120);
+      ctx.textBaseline = 'middle';
+
+      let lines: string[] = [];
+      while (fontSize >= 46) {
+        ctx.font = `600 ${fontSize}px "Cormorant Garamond", "Noto Serif Bengali", Georgia, serif`;
+        const words = cleaned.split(/\s+/);
+        lines = [];
+        let cur = '';
+        for (const w of words) {
+          const test = cur ? `${cur} ${w}` : w;
+          if (ctx.measureText(test).width > maxTextW && cur) {
+            lines.push(cur);
+            cur = w;
+            if (lines.length >= 4) break;
+          } else {
+            cur = test;
+          }
+        }
+        if (cur && lines.length < 4) lines.push(cur);
+        const widest = Math.max(...lines.map((l) => ctx.measureText(l).width), 0);
+        if (widest <= maxTextW + 10) break;
+        fontSize -= 6;
+      }
+
+      const lineH = Math.round(fontSize * 1.24);
+      const blockH = lines.length * lineH;
+      const titleCenterY = height * 0.455;
+      const startY = titleCenterY - blockH / 2 + lineH / 2;
+      lines.forEach((line, idx) => {
+        ctx.fillText(line, cx, startY + idx * lineH, maxTextW);
+      });
+
+      const afterTitleY = startY + (lines.length - 1) * lineH + lineH * 0.82;
+
+      // Subtle rule below title
+      ctx.strokeStyle = 'rgba(72, 58, 42, 0.28)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx - 88, afterTitleY);
+      ctx.lineTo(cx + 88, afterTitleY);
+      ctx.stroke();
+
+      if (author && author.trim()) {
+        ctx.fillStyle = '#4a4035';
+        ctx.font = '500 42px "Inter", "Noto Sans Bengali", sans-serif';
+        ctx.fillText(author.trim(), cx, afterTitleY + 68, maxTextW);
+      }
+
+      if (pageCount && pageCount > 0) {
+        ctx.fillStyle = 'rgba(76, 66, 54, 0.65)';
+        ctx.font = '500 28px "Inter", "Noto Sans Bengali", sans-serif';
+        ctx.fillText(
+          `${pageCount} ${pageCount === 1 ? 'page' : 'pages'}`,
+          cx,
+          height * 0.84
+        );
+      }
     }
   }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = 16;
   tex.needsUpdate = true;
   return tex;
 }

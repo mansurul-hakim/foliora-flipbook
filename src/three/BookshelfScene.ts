@@ -43,10 +43,10 @@ interface BookMeshEntry {
   disposables: Array<{ dispose: () => void }>;
 }
 
-const ROW_HEIGHT = 2.66;
+const ROW_HEIGHT = 2.68;
 const BOOK_HEIGHT = 2.04;
-const SHELF_DEPTH = 1.48;
-const SHELF_THICKNESS = 0.14;
+const SHELF_DEPTH = 1.62;
+const SHELF_THICKNESS = 0.19;
 
 function easeOutCubic(t: number): number {
   return 1 - Math.pow(1 - t, 3);
@@ -58,8 +58,9 @@ function easeInOutCubic(t: number): number {
 
 /**
  * Photorealistic Three.js 3D Bookshelf Controller.
- * Uses RoomEnvironment studio IBL, soft 2K shadows, sculpted rounded-spine hardcover books,
- * woven linen cloth bump maps, overhanging boards, and grounded shelf contact shadows.
+ * Uses RoomEnvironment studio IBL, soft shadows, recessed gallery under-shelf lighting,
+ * sculpted beveled wooden planks, page-count proportional hardcover thickness,
+ * and tactile pull-out & cover-peek hover animations.
  */
 export class BookshelfScene {
   private container: HTMLElement;
@@ -82,7 +83,9 @@ export class BookshelfScene {
   private woodTex: THREE.CanvasTexture;
   private backPanelTex: THREE.CanvasTexture;
   private woodMat: THREE.MeshStandardMaterial;
+  private lipWoodMat: THREE.MeshStandardMaterial;
   private backPanelMat: THREE.MeshStandardMaterial;
+  private shelfGlowMat: THREE.MeshBasicMaterial;
   private linenBumpTex: THREE.CanvasTexture;
   private paperEdgeTex: THREE.CanvasTexture;
   private paperSurfaceTex: THREE.CanvasTexture;
@@ -142,7 +145,7 @@ export class BookshelfScene {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.NeutralToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.toneMappingExposure = 1.12;
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
@@ -162,29 +165,29 @@ export class BookshelfScene {
     this.scene.environment = this.envRT.texture;
     this.scene.environmentIntensity = palette.envIntensity;
 
-    this.camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 60);
+    this.camera = new THREE.PerspectiveCamera(35, width / height, 0.1, 60);
     this.updateCameraFraming(width, height);
 
-    // Studio-grade directional key + soft diagonal gallery shadow + fill
+    // Studio-grade directional key + soft gallery shadow + fill + warm bookcase shelf spotlight
     this.ambientLight = new THREE.HemisphereLight(
       palette.ambientColor,
       palette.background,
-      palette.ambientIntensity
+      palette.ambientIntensity * 1.12
     );
     this.scene.add(this.ambientLight);
 
     this.keyLight = new THREE.DirectionalLight(
       palette.keyLightColor,
-      palette.keyLightIntensity
+      palette.keyLightIntensity * 1.12
     );
-    this.keyLight.position.set(-4.2, 5.8, 6.5);
+    this.keyLight.position.set(-4.2, 6.2, 7.2);
     this.keyLight.castShadow = true;
     this.keyLight.shadow.mapSize.set(1024, 1024);
     this.keyLight.shadow.radius = 3;
     this.keyLight.shadow.camera.near = 1;
     this.keyLight.shadow.camera.far = 26;
-    this.keyLight.shadow.camera.left = -7.5;
-    this.keyLight.shadow.camera.right = 7.5;
+    this.keyLight.shadow.camera.left = -8.5;
+    this.keyLight.shadow.camera.right = 8.5;
     this.keyLight.shadow.camera.top = 7;
     this.keyLight.shadow.camera.bottom = -12;
     this.keyLight.shadow.bias = -0.0005;
@@ -193,17 +196,17 @@ export class BookshelfScene {
 
     this.fillLight = new THREE.DirectionalLight(
       palette.fillLightColor,
-      palette.fillLightIntensity
+      palette.fillLightIntensity * 1.15
     );
-    this.fillLight.position.set(5.2, 2.0, 5.2);
+    this.fillLight.position.set(5.4, 2.4, 5.8);
     this.scene.add(this.fillLight);
 
     this.rimLight = new THREE.PointLight(
       palette.rimLightColor,
-      palette.rimLightIntensity,
-      14
+      palette.rimLightIntensity * 1.6,
+      18
     );
-    this.rimLight.position.set(0, 2.8, 3.2);
+    this.rimLight.position.set(0, 2.4, 4.2);
     this.scene.add(this.rimLight);
 
     // Shared procedural PBR textures & materials
@@ -224,10 +227,21 @@ export class BookshelfScene {
       roughness: palette.woodRoughness,
       metalness: 0.04,
     });
+    this.lipWoodMat = new THREE.MeshStandardMaterial({
+      map: this.woodTex,
+      color: new THREE.Color(palette.woodHighlight),
+      roughness: Math.max(0.32, palette.woodRoughness - 0.14),
+      metalness: 0.08,
+    });
     this.backPanelMat = new THREE.MeshStandardMaterial({
       map: this.backPanelTex,
-      roughness: 0.86,
+      roughness: 0.84,
       metalness: 0.02,
+    });
+    this.shelfGlowMat = new THREE.MeshBasicMaterial({
+      color: initialTheme === 'warm-wooden' ? 0xffdfb0 : 0xfffbf2,
+      transparent: true,
+      opacity: initialTheme === 'warm-wooden' ? 0.55 : 0.36,
     });
 
     this.linenBumpTex = createLinenClothBumpTexture();
@@ -256,7 +270,7 @@ export class BookshelfScene {
   private computeColumns(width: number): number {
     if (width < 560) return 2;
     if (width < 840) return 3;
-    if (width < 1140) return 4;
+    if (width < 1180) return 4;
     return 5;
   }
 
@@ -265,17 +279,15 @@ export class BookshelfScene {
     this.camera.aspect = aspect;
 
     const cols = this.computeColumns(width);
-    const effectiveCols =
-      this.books.length > 0 ? Math.min(cols, Math.max(this.books.length, 2.4)) : cols;
-    const shelfContentWidth = effectiveCols * 1.92 + 1.1;
+    const shelfContentWidth = cols * 1.96 + 1.1;
     const vFovRad = THREE.MathUtils.degToRad(this.camera.fov);
     const hFovRad = 2 * Math.atan(Math.tan(vFovRad / 2) * aspect);
 
-    const distForWidth = (shelfContentWidth * 0.56) / Math.tan(hFovRad / 2);
-    const distZ = clamp(distForWidth, 4.9, 9.4);
+    const distForWidth = (shelfContentWidth * 0.52) / Math.tan(hFovRad / 2);
+    const distZ = clamp(distForWidth, 5.2, 9.6);
 
-    this.camera.position.set(0, -this.scrollY + 0.18, distZ);
-    this.camera.lookAt(0, -this.scrollY - 0.12, 0);
+    this.camera.position.set(0, -this.scrollY + 0.16, distZ);
+    this.camera.lookAt(0, -this.scrollY - 0.18, 0);
     this.camera.updateProjectionMatrix();
   }
 
@@ -289,14 +301,14 @@ export class BookshelfScene {
 
     this.ambientLight.color.setHex(palette.ambientColor);
     this.ambientLight.groundColor.setHex(palette.background);
-    this.ambientLight.intensity = palette.ambientIntensity;
+    this.ambientLight.intensity = palette.ambientIntensity * 1.12;
 
     this.keyLight.color.setHex(palette.keyLightColor);
-    this.keyLight.intensity = palette.keyLightIntensity;
+    this.keyLight.intensity = palette.keyLightIntensity * 1.12;
     this.fillLight.color.setHex(palette.fillLightColor);
-    this.fillLight.intensity = palette.fillLightIntensity;
+    this.fillLight.intensity = palette.fillLightIntensity * 1.15;
     this.rimLight.color.setHex(palette.rimLightColor);
-    this.rimLight.intensity = palette.rimLightIntensity;
+    this.rimLight.intensity = palette.rimLightIntensity * 1.6;
 
     const oldWood = this.woodTex;
     const oldBack = this.backPanelTex;
@@ -316,8 +328,19 @@ export class BookshelfScene {
     this.woodMat.roughness = palette.woodRoughness;
     this.woodMat.needsUpdate = true;
 
+    this.lipWoodMat.map = this.woodTex;
+    this.lipWoodMat.color.set(palette.woodHighlight);
+    this.lipWoodMat.roughness = Math.max(0.32, palette.woodRoughness - 0.14);
+    this.lipWoodMat.needsUpdate = true;
+
     this.backPanelMat.map = this.backPanelTex;
     this.backPanelMat.needsUpdate = true;
+
+    this.shelfGlowMat.color.setHex(
+      theme === 'warm-wooden' ? 0xffdfb0 : 0xfffbf2
+    );
+    this.shelfGlowMat.opacity = theme === 'warm-wooden' ? 0.55 : 0.36;
+    this.shelfGlowMat.needsUpdate = true;
 
     oldWood.dispose();
     oldBack.dispose();
@@ -406,102 +429,153 @@ export class BookshelfScene {
     const height = Math.max(this.container.clientHeight, 360);
     this.booksPerRow = this.computeColumns(width);
 
-    const colSpacing = 1.94;
-    const innerWidth = this.booksPerRow * colSpacing + 0.85;
-    const frameThickness = 0.24;
+    const colSpacing = 1.96;
+    const innerWidth = this.booksPerRow * colSpacing + 1.0;
+    const frameThickness = 0.28;
     const totalRows = Math.max(2, Math.ceil(this.books.length / this.booksPerRow));
 
-    const topY = 1.48;
-    const totalCabinetHeight = totalRows * ROW_HEIGHT + 0.55;
+    const topY = 1.56;
+    const totalCabinetHeight = totalRows * ROW_HEIGHT + 0.65;
     const bottomY = topY - totalCabinetHeight;
 
-    // Back recessed cabinet wall
+    // Back recessed cabinet wall with warm depth
     const backGeo = new THREE.BoxGeometry(
       innerWidth + frameThickness * 2,
-      totalCabinetHeight + 0.3,
-      0.12
+      totalCabinetHeight + 0.35,
+      0.14
     );
     const backMesh = new THREE.Mesh(backGeo, this.backPanelMat);
     backMesh.position.set(
       0,
       topY - totalCabinetHeight / 2,
-      -SHELF_DEPTH / 2 - 0.04
+      -SHELF_DEPTH / 2 - 0.05
     );
     backMesh.receiveShadow = true;
     this.shelfGroup.add(backMesh);
 
-    // Side cabinet pillars
+    // Sculpted side cabinet pillars with front pilaster trim
     const sideGeo = new THREE.BoxGeometry(
       frameThickness,
-      totalCabinetHeight + 0.3,
-      SHELF_DEPTH + 0.16
+      totalCabinetHeight + 0.35,
+      SHELF_DEPTH + 0.22
     );
+    const pilasterGeo = new THREE.BoxGeometry(
+      0.08,
+      totalCabinetHeight + 0.35,
+      0.08
+    );
+
     const leftSide = new THREE.Mesh(sideGeo, this.woodMat);
     leftSide.position.set(
       -(innerWidth / 2 + frameThickness / 2),
       topY - totalCabinetHeight / 2,
-      0
+      0.02
     );
     leftSide.castShadow = true;
     leftSide.receiveShadow = true;
     this.shelfGroup.add(leftSide);
 
+    const leftPilaster = new THREE.Mesh(pilasterGeo, this.lipWoodMat);
+    leftPilaster.position.set(
+      -(innerWidth / 2 + frameThickness * 0.42),
+      topY - totalCabinetHeight / 2,
+      SHELF_DEPTH / 2 + 0.14
+    );
+    this.shelfGroup.add(leftPilaster);
+
     const rightSide = new THREE.Mesh(sideGeo.clone(), this.woodMat);
     rightSide.position.set(
       innerWidth / 2 + frameThickness / 2,
       topY - totalCabinetHeight / 2,
-      0
+      0.02
     );
     rightSide.castShadow = true;
     rightSide.receiveShadow = true;
     this.shelfGroup.add(rightSide);
 
-    // Top cornice crown
+    const rightPilaster = new THREE.Mesh(pilasterGeo.clone(), this.lipWoodMat);
+    rightPilaster.position.set(
+      innerWidth / 2 + frameThickness * 0.42,
+      topY - totalCabinetHeight / 2,
+      SHELF_DEPTH / 2 + 0.14
+    );
+    this.shelfGroup.add(rightPilaster);
+
+    // Architectural stepped top cornice crown
     const crownGeo = new THREE.BoxGeometry(
-      innerWidth + frameThickness * 2 + 0.24,
-      0.24,
-      SHELF_DEPTH + 0.28
+      innerWidth + frameThickness * 2 + 0.32,
+      0.28,
+      SHELF_DEPTH + 0.36
     );
     const crown = new THREE.Mesh(crownGeo, this.woodMat);
-    crown.position.set(0, topY + 0.12, 0.06);
+    crown.position.set(0, topY + 0.14, 0.08);
     crown.castShadow = true;
     crown.receiveShadow = true;
     this.shelfGroup.add(crown);
 
-    // Horizontal wooden shelf planks
+    const crownLipGeo = new THREE.BoxGeometry(
+      innerWidth + frameThickness * 2 + 0.36,
+      0.055,
+      0.07
+    );
+    const crownLip = new THREE.Mesh(crownLipGeo, this.lipWoodMat);
+    crownLip.position.set(0, topY + 0.25, SHELF_DEPTH / 2 + 0.26);
+    this.shelfGroup.add(crownLip);
+
+    // Horizontal solid wooden shelf planks with highlighted front bullnose & recessed gallery light strip
     const plankGeo = new THREE.BoxGeometry(
-      innerWidth + 0.04,
+      innerWidth + 0.06,
       SHELF_THICKNESS,
-      SHELF_DEPTH + 0.14
+      SHELF_DEPTH + 0.2
     );
 
     for (let row = 0; row < totalRows; row++) {
       const plankY = topY - (row + 1) * ROW_HEIGHT;
       const plank = new THREE.Mesh(plankGeo.clone(), this.woodMat);
-      plank.position.set(0, plankY, 0.03);
+      plank.position.set(0, plankY, 0.04);
       plank.castShadow = true;
       plank.receiveShadow = true;
       this.shelfGroup.add(plank);
 
-      // Subtle front chamfer trim molding
-      const trimGeo = new THREE.BoxGeometry(innerWidth + 0.04, 0.032, 0.04);
-      const trim = new THREE.Mesh(trimGeo, this.woodMat);
+      // Sunlit contrasting front bullnose trim so every shelf edge pops cleanly across all 3 themes
+      const trimGeo = new THREE.BoxGeometry(innerWidth + 0.08, 0.062, 0.065);
+      const trim = new THREE.Mesh(trimGeo, this.lipWoodMat);
       trim.position.set(
         0,
-        plankY + SHELF_THICKNESS / 2 - 0.02,
-        SHELF_DEPTH / 2 + 0.1
+        plankY + SHELF_THICKNESS / 2 - 0.032,
+        SHELF_DEPTH / 2 + 0.145
       );
       this.shelfGroup.add(trim);
+
+      // Soft warm recessed under-cabinet LED light bar illuminating the bay below
+      const ceilingY = row === 0 ? topY - 0.01 : topY - row * ROW_HEIGHT - SHELF_THICKNESS / 2 - 0.008;
+      const glowBarGeo = new THREE.PlaneGeometry(innerWidth - 0.4, 0.055);
+      const glowBar = new THREE.Mesh(glowBarGeo, this.shelfGlowMat);
+      glowBar.rotation.x = Math.PI / 2;
+      glowBar.position.set(0, ceilingY, 0.24);
+      this.shelfGroup.add(glowBar);
+
+      // Dedicated gallery bay fill light for first 3 visible rows (keeps book covers & shelves vividly lit!)
+      if (row < 3) {
+        const bayLight = new THREE.PointLight(
+          this.theme === 'warm-wooden' ? 0xffe0b2 : 0xfffaf0,
+          this.theme === 'warm-wooden' ? 1.85 : 1.1,
+          8.5,
+          1.45
+        );
+        bayLight.position.set(0, ceilingY - 0.25, 1.05);
+        this.shelfGroup.add(bayLight);
+      }
     }
 
-    // Bottom plinth
+    // Bottom architectural plinth
     const baseGeo = new THREE.BoxGeometry(
-      innerWidth + frameThickness * 2 + 0.18,
-      0.26,
-      SHELF_DEPTH + 0.22
+      innerWidth + frameThickness * 2 + 0.24,
+      0.3,
+      SHELF_DEPTH + 0.28
     );
     const basePlinth = new THREE.Mesh(baseGeo, this.woodMat);
-    basePlinth.position.set(0, bottomY - 0.06, 0.04);
+    basePlinth.position.set(0, bottomY - 0.06, 0.05);
     basePlinth.receiveShadow = true;
     this.shelfGroup.add(basePlinth);
 
@@ -545,6 +619,7 @@ export class BookshelfScene {
 
   /**
    * Builds a sculpted, museum-grade 3D hardcover book:
+   * - True page-count proportional thickness (thin booklets vs thick heirloom tomes!)
    * - Overhanging cloth-bumped front & back hardcover boards
    * - Rounded cylindrical bookbinder's spine with embossed typography
    * - Recessed ivory page block with fine stacked sheet lines
@@ -560,26 +635,36 @@ export class BookshelfScene {
     const disposables: Array<{ dispose: () => void }> = [];
 
     const aspect = clamp(book.coverAspectRatio || 0.71, 0.62, 0.82);
-    const bookH = BOOK_HEIGHT;
+    // Subtle natural edition height variance so books on a real shelf feel alive & organic
+    let idHash = 0;
+    for (let i = 0; i < book.id.length; i++) {
+      idHash = (idHash * 31 + book.id.charCodeAt(i)) | 0;
+    }
+    const heightJitter = ((Math.abs(idHash) % 9) - 4) * 0.016;
+    const bookH = BOOK_HEIGHT + heightJitter;
     const bookW = bookH * aspect;
-    const bookDepth = clamp(
-      0.16 + Math.log10(Math.max(book.pageCount, 1) + 1) * 0.115,
-      0.17,
-      0.44
-    );
 
-    const coverBoardThick = 0.032;
-    const boardOverhang = 0.045;
-    const pagesDepth = Math.max(0.1, bookDepth - coverBoardThick * 2);
+    // Distinct, physically believable book thickness proportional to pageCount
+    const pageScale = clamp(
+      (Math.log10(Math.max(book.pageCount, 2)) - 0.5) / 2.35,
+      0,
+      1
+    );
+    const bookDepth = clamp(0.11 + pageScale * 0.45, 0.11, 0.56);
+
+    const coverBoardThick = 0.03;
+    const boardOverhang = 0.044;
+    const pagesDepth = Math.max(0.052, bookDepth - coverBoardThick * 2);
     const palette = pickBookBindingPalette(book.id + book.title);
 
     const root = new THREE.Group();
     const basePos = new THREE.Vector3(
       x,
       shelfSurfaceY + bookH / 2 + 0.004,
-      0.16
+      0.22
     );
-    const baseRotY = -0.16; // Natural 3/4 view showing both cover molat & rounded spine
+    // Natural 3/4 gallery angle showing both crisp cover design & thick/thin sculpted spine
+    const baseRotY = -0.22 + ((Math.abs(idHash) % 5) - 2) * 0.016;
     root.position.copy(basePos);
     root.rotation.y = baseRotY;
 
@@ -588,7 +673,7 @@ export class BookshelfScene {
     const contactMat = new THREE.MeshBasicMaterial({
       map: this.contactShadowTex,
       transparent: true,
-      opacity: 0.68,
+      opacity: 0.72,
       depthWrite: false,
     });
     disposables.push(contactGeo, contactMat);
@@ -965,11 +1050,12 @@ export class BookshelfScene {
       const h = easeOutCubic(entry.currentHover);
       entry.root.position.set(
         entry.basePos.x,
-        entry.basePos.y + h * 0.1,
-        entry.basePos.z + h * 0.38
+        entry.basePos.y + h * 0.12,
+        entry.basePos.z + h * 0.5
       );
-      entry.root.rotation.y = entry.baseRotY + h * 0.18;
-      entry.root.rotation.x = -h * 0.04;
+      entry.root.rotation.y = entry.baseRotY + h * 0.22;
+      entry.root.rotation.x = -h * 0.045;
+      entry.frontCoverPivot.rotation.y = -h * 0.085;
     }
 
     // Cinematic 3D Book Fly-Out & Cover-Opening Animation
@@ -1032,7 +1118,9 @@ export class BookshelfScene {
     this.woodTex.dispose();
     this.backPanelTex.dispose();
     this.woodMat.dispose();
+    this.lipWoodMat.dispose();
     this.backPanelMat.dispose();
+    this.shelfGlowMat.dispose();
     this.linenBumpTex.dispose();
     this.paperEdgeTex.dispose();
     this.paperSurfaceTex.dispose();

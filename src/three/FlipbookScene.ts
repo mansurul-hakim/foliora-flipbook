@@ -217,6 +217,9 @@ export class FlipbookScene {
   private targetHoverCurlPrev = 0;
   private hoverYNext = 0;
   private hoverYPrev = 0;
+  private raycaster = new THREE.Raycaster();
+  private pointerNdc = new THREE.Vector2();
+  private localHitPt = new THREE.Vector3();
 
   private pointerDownX = 0;
   private pointerDownY = 0;
@@ -259,12 +262,13 @@ export class FlipbookScene {
     );
     this.pageH = 2.94;
     this.pageW = this.pageH * aspect;
-    // Substantial realistic hardcover thickness so fanned page stacks look genuinely physical
-    this.maxStackDepth = clamp(
-      0.20 + Math.log10(this.pageCount + 1) * 0.065,
-      0.22,
-      0.36
+    // Physically proportional book thickness based on page count (slim chapbooks vs thick 500p novels!)
+    const thicknessRatio = clamp(
+      (Math.log10(Math.max(this.pageCount, 2)) - 0.5) / 2.35,
+      0,
+      1
     );
+    this.maxStackDepth = clamp(0.08 + thicknessRatio * 0.34, 0.08, 0.42);
 
     // Photorealistic neutral renderer for true ivory paper & crisp jet-black ink
     this.renderer = new THREE.WebGLRenderer({
@@ -353,11 +357,15 @@ export class FlipbookScene {
       this.fillLight
     );
 
-    // PBR procedural textures (clean cloth bump on boards only — ZERO bump noise over crisp text!)
+    // PBR procedural textures (razor-sharp 1400x2000 half-title flyleaf + clean cloth board bump)
     this.linenBumpTex = createLinenClothBumpTexture();
     this.paperEdgeTex = createPaperEdgeTexture(this.paperWarmth);
     this.blankPaperTex = createPaperSurfaceTexture();
-    this.coverEndpaperTex = createPaperSurfaceTexture(this.book.title);
+    this.coverEndpaperTex = createPaperSurfaceTexture(
+      this.book.title,
+      this.book.author,
+      this.pageCount
+    );
     this.contactShadowTex = createSoftContactShadowTexture();
     this.disposables.push(
       this.linenBumpTex,
@@ -370,9 +378,9 @@ export class FlipbookScene {
     this.buildBookGeometry();
     this.scene.add(this.bookGroup);
 
-    // Upright front-and-center eye-level framing: uniform sharpness top-to-bottom while showing curved edges & headband
-    this.bookGroup.rotation.x = -0.068;
-    this.bookGroup.position.y = 0.035;
+    // Balanced upright framing so the entire top & bottom hardcover border stays visible without zooming out
+    this.bookGroup.rotation.x = -0.058;
+    this.bookGroup.position.y = -0.015;
 
     this.updateCameraFraming(width, height);
     this.setLightingMode(this.lightingMode);
@@ -678,6 +686,8 @@ export class FlipbookScene {
 
     pos.needsUpdate = true;
     geo.computeVertexNormals();
+    geo.computeBoundingBox();
+    geo.computeBoundingSphere();
     return geo;
   }
 
@@ -1130,7 +1140,8 @@ export class FlipbookScene {
       this.layoutMode,
       this.pageW,
       this.roomLight,
-      this.theme
+      this.theme,
+      this.pageH
     );
     this.updateCameraFraming(
       Math.max(this.container.clientWidth, 320),
@@ -1148,7 +1159,8 @@ export class FlipbookScene {
       this.layoutMode,
       this.pageW,
       this.roomLight,
-      this.theme
+      this.theme,
+      this.pageH
     );
     this.updateCameraFraming(
       Math.max(this.container.clientWidth, 320),
@@ -1199,7 +1211,8 @@ export class FlipbookScene {
       this.layoutMode,
       this.pageW,
       this.roomLight,
-      this.theme
+      this.theme,
+      this.pageH
     );
 
     // Calibrated exposure per theme tier: Warm Wood (cozy dark), Ivory Studio (balanced medium), Bright Studio (crisp bright)
@@ -1229,8 +1242,8 @@ export class FlipbookScene {
   }
 
   /**
-   * Close, focused full-viewport book framing so normal 1x reading text is large and effortless,
-   * while giving Candlelight mode just enough breathing room on the left for the sculpted 3D candle.
+   * Close, focused full-viewport book framing keeping 100% of the top & bottom hardcover edge visible,
+   * while cleanly framing the freestanding 3D candle (on the left on desktop, above the book on mobile portrait).
    */
   private updateCameraFraming(width: number, height: number): void {
     const aspect = width / Math.max(height, 1);
@@ -1240,18 +1253,22 @@ export class FlipbookScene {
       this.lightingMode === 'candle' && this.layoutMode === 'spread'
         ? 1.28
         : 0;
+    const candleMarginH =
+      this.lightingMode === 'candle' && this.layoutMode === 'single'
+        ? 0.88
+        : 0;
     const targetW =
       this.layoutMode === 'single'
-        ? this.pageW * 1.04
-        : this.pageW * 2.08 + candleMarginW;
-    const targetH = this.pageH * 1.04;
+        ? this.pageW * 1.07
+        : this.pageW * 2.1 + candleMarginW;
+    const targetH = this.pageH * 1.08 + candleMarginH;
 
     const vFov = THREE.MathUtils.degToRad(this.camera.fov);
     const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect);
 
-    const distH = (targetH * 0.492) / Math.tan(vFov / 2);
-    const distW = (targetW * 0.502) / Math.tan(hFov / 2);
-    this.baseCamZ = clamp(Math.max(distH, distW), 3.15, 9.8);
+    const distH = (targetH * 0.512) / Math.tan(vFov / 2);
+    const distW = (targetW * 0.506) / Math.tan(hFov / 2);
+    this.baseCamZ = clamp(Math.max(distH, distW), 3.15, 10.6);
 
     this.applyCameraTransform();
     this.camera.updateProjectionMatrix();
@@ -1265,12 +1282,86 @@ export class FlipbookScene {
       this.zoom <= 1.05
         ? -0.25
         : 0;
+    const candleShiftY =
+      this.lightingMode === 'candle' &&
+      this.layoutMode === 'single' &&
+      this.zoom <= 1.05
+        ? 0.34
+        : 0;
     this.camera.position.set(
       this.panX + candleShiftX,
-      this.panY - 0.08 / this.zoom,
+      this.panY + candleShiftY - 0.032 / this.zoom,
       z
     );
-    this.camera.lookAt(this.panX + candleShiftX, this.panY, 0);
+    this.camera.lookAt(
+      this.panX + candleShiftX,
+      this.panY + candleShiftY,
+      0
+    );
+  }
+
+  /**
+   * Exact 3D raycast against the open resting page meshes.
+   * Only returns 'next' or 'prev' when the pointer is directly over the actual outer edge band
+   * of a real page — never in the middle of the page text and never off the book onto the empty desk!
+   */
+  private detectBookEdgeHit(
+    clientX: number,
+    clientY: number,
+    edgeFraction = 0.2
+  ): { edge: 'none' | 'next' | 'prev'; pageY: number } {
+    const dom = this.renderer.domElement;
+    const rect = dom.getBoundingClientRect();
+    const nx = ((clientX - rect.left) / Math.max(rect.width, 1)) * 2 - 1;
+    const ny = -((clientY - rect.top) / Math.max(rect.height, 1)) * 2 + 1;
+
+    this.pointerNdc.set(nx, ny);
+    this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+
+    const targets =
+      this.layoutMode === 'spread'
+        ? [this.rightPageMesh, this.leftPageMesh]
+        : [this.rightPageMesh];
+
+    const hits = this.raycaster.intersectObjects(targets, false);
+    if (hits.length === 0) {
+      return { edge: 'none', pageY: 0 };
+    }
+
+    const hit = hits[0];
+    this.localHitPt.copy(hit.point);
+    this.bookGroup.worldToLocal(this.localHitPt);
+
+    const pageY = clamp(
+      this.localHitPt.y / Math.max(this.pageH * 0.5, 0.01),
+      -1,
+      1
+    );
+    const outerThreshold = 1 - edgeFraction;
+
+    if (hit.object === this.rightPageMesh) {
+      const u = clamp(this.localHitPt.x / Math.max(this.pageW, 0.01), 0, 1);
+      if (u >= outerThreshold && this.getNextTargetPage() !== null) {
+        return { edge: 'next', pageY };
+      }
+      if (
+        this.layoutMode === 'single' &&
+        u <= edgeFraction &&
+        this.getPrevTargetPage() !== null
+      ) {
+        return { edge: 'prev', pageY };
+      }
+      return { edge: 'none', pageY };
+    }
+
+    if (hit.object === this.leftPageMesh && this.layoutMode === 'spread') {
+      const u = clamp(-this.localHitPt.x / Math.max(this.pageW, 0.01), 0, 1);
+      if (u >= outerThreshold && this.getPrevTargetPage() !== null) {
+        return { edge: 'prev', pageY };
+      }
+    }
+
+    return { edge: 'none', pageY };
   }
 
   private clearHoverCurl(): void {
@@ -1320,25 +1411,25 @@ export class FlipbookScene {
       const bz = base[idx + 2];
 
       const u = clamp(Math.abs(bx) / this.pageW, 0, 1);
-      if (u <= 0.58) {
+      if (u <= 0.66) {
         arr[idx] = bx;
         arr[idx + 1] = by;
         arr[idx + 2] = bz;
         continue;
       }
 
-      // Smooth parabolic peel across outer 42% of the page width, focused around cursor Y
-      const edgeT = (u - 0.58) / 0.42;
+      // Smooth parabolic peel across outer 34% of the page width, focused around cursor Y
+      const edgeT = (u - 0.66) / 0.34;
       const edgeMask = edgeT * edgeT * (1.25 - 0.25 * edgeT);
       const v = clamp(by / halfH, -1, 1);
       const dy = v - hoverY;
-      const verticalWeight = 0.44 + 0.56 * Math.exp(-(dy * dy) / 0.9);
+      const verticalWeight = 0.44 + 0.56 * Math.exp(-(dy * dy) / 0.85);
       const curl = amount * edgeMask * verticalWeight;
 
       // Lift upward in +Z and curve slightly inward along X (paper bends without stretching)
-      arr[idx] = bx - sign * curl * 0.075;
+      arr[idx] = bx - sign * curl * 0.072;
       arr[idx + 1] = by;
-      arr[idx + 2] = bz + curl * 0.24;
+      arr[idx + 2] = bz + curl * 0.23;
     }
 
     pos.needsUpdate = true;
@@ -1381,10 +1472,9 @@ export class FlipbookScene {
 
     const dom = this.renderer.domElement;
     const rect = dom.getBoundingClientRect();
-    const relX = clamp((e.clientX - rect.left) / Math.max(rect.width, 1), 0, 1);
     const relY = clamp((e.clientY - rect.top) / Math.max(rect.height, 1), 0, 1);
 
-    // Pure hover feedback (no button pressed): hand cursor + subtle 3D page-edge bend on left/right edges
+    // Pure hover feedback (no button pressed): exact outer-edge raycast hand cursor + 3D page bend
     if (this.activePointerId === null) {
       if (this.zoom > 1.05) {
         dom.style.cursor = 'grab';
@@ -1401,22 +1491,17 @@ export class FlipbookScene {
         return;
       }
 
-      const inVerticalBook = relY >= 0.03 && relY <= 0.97;
-      const rightEdgeMin = this.layoutMode === 'single' ? 0.68 : 0.72;
-      const leftEdgeMax = this.layoutMode === 'single' ? 0.32 : 0.28;
-      const canNext = this.getNextTargetPage() !== null;
-      const canPrev = this.getPrevTargetPage() !== null;
-      const pageY = clamp((0.5 - relY) * 2, -1, 1);
+      const { edge, pageY } = this.detectBookEdgeHit(e.clientX, e.clientY, 0.2);
 
       let nextTarget = 0;
       let prevTarget = 0;
       let nextCursor = 'default';
 
-      if (inVerticalBook && relX >= rightEdgeMin && canNext) {
+      if (edge === 'next') {
         nextTarget = 1;
         this.hoverYNext = pageY;
         nextCursor = 'pointer';
-      } else if (inVerticalBook && relX <= leftEdgeMax && canPrev) {
+      } else if (edge === 'prev') {
         prevTarget = 1;
         this.hoverYPrev = pageY;
         nextCursor = 'pointer';
@@ -1510,7 +1595,6 @@ export class FlipbookScene {
     const totalDy = e.clientY - this.pointerDownY;
     const elapsed = Math.max(1, performance.now() - this.pointerDownTime);
     const rect = this.renderer.domElement.getBoundingClientRect();
-    const relX = (e.clientX - rect.left) / Math.max(rect.width, 1);
     const relY = (e.clientY - rect.top) / Math.max(rect.height, 1);
     const bias = (relY - 0.5) * 2;
 
@@ -1533,10 +1617,12 @@ export class FlipbookScene {
       return;
     }
 
+    // Single click flips ONLY when clicking near the actual outer left/right edge of the open book
     if (Math.hypot(totalDx, totalDy) < 12 && !this.isFlipping) {
-      if (relX > 0.56) {
+      const { edge } = this.detectBookEdgeHit(e.clientX, e.clientY, 0.24);
+      if (edge === 'next') {
         this.turnNext(bias);
-      } else if (relX < 0.44) {
+      } else if (edge === 'prev') {
         this.turnPrev(bias);
       }
     }
@@ -1565,7 +1651,8 @@ export class FlipbookScene {
           this.layoutMode,
           this.pageW,
           this.roomLight,
-          this.theme
+          this.theme,
+          this.pageH
         );
         void this.refreshVisibleTextures();
         this.emitState();

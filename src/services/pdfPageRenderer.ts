@@ -171,6 +171,8 @@ export class PdfBookSession {
   private pdf: PDFDocumentProxy | null = null;
   private cache = new Map<string, CacheEntry>();
   private inFlight = new Map<string, Promise<THREE.CanvasTexture | null>>();
+  private thumbCache = new Map<number, string>();
+  private thumbInFlight = new Map<number, Promise<string | null>>();
   private maxCacheEntries: number;
   private maxAnisotropy: number;
   private targetWidth: number;
@@ -482,6 +484,80 @@ export class PdfBookSession {
     }
   }
 
+  /**
+   * Renders a crisp, lightweight page snapshot DataURL on demand for the Pages drawer
+   * with a bounded LRU cache so even 500-page PDFs stay silky smooth on mobile & desktop.
+   */
+  public async getPageThumbnailUrl(
+    pageNum: number,
+    thumbWidth = 220
+  ): Promise<string | null> {
+    if (this.isDisposed || !this.pdf) return null;
+    if (pageNum < 1 || pageNum > this.pageCount) return null;
+
+    const cached = this.thumbCache.get(pageNum);
+    if (cached) {
+      // Refresh LRU recency
+      this.thumbCache.delete(pageNum);
+      this.thumbCache.set(pageNum, cached);
+      return cached;
+    }
+
+    const existing = this.thumbInFlight.get(pageNum);
+    if (existing) return existing;
+
+    const promise = (async (): Promise<string | null> => {
+      if (this.isDisposed || !this.pdf) return null;
+      const page = await this.pdf.getPage(pageNum);
+      if (this.isDisposed) {
+        page.cleanup();
+        return null;
+      }
+
+      const baseVp = page.getViewport({ scale: 1 });
+      const scale = clamp(thumbWidth / Math.max(baseVp.width, 1), 0.2, 1.5);
+      const viewport = page.getViewport({ scale });
+
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(viewport.width));
+      canvas.height = Math.max(1, Math.round(viewport.height));
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        page.cleanup();
+        return null;
+      }
+
+      ctx.fillStyle = '#faf7f0';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      await page.render({ canvas, canvasContext: ctx, viewport }).promise;
+      page.cleanup();
+
+      if (this.isDisposed) {
+        canvas.width = 0;
+        canvas.height = 0;
+        return null;
+      }
+
+      const dataUrl = canvas.toDataURL('image/webp', 0.82);
+      canvas.width = 0;
+      canvas.height = 0;
+
+      this.thumbCache.set(pageNum, dataUrl);
+      while (this.thumbCache.size > 40) {
+        const oldest = this.thumbCache.keys().next().value;
+        if (oldest !== undefined) this.thumbCache.delete(oldest);
+        else break;
+      }
+      return dataUrl;
+    })().finally(() => {
+      this.thumbInFlight.delete(pageNum);
+    });
+
+    this.thumbInFlight.set(pageNum, promise);
+    return promise;
+  }
+
   public async dispose(): Promise<void> {
     this.isDisposed = true;
     for (const entry of this.cache.values()) {
@@ -489,6 +565,8 @@ export class PdfBookSession {
     }
     this.cache.clear();
     this.inFlight.clear();
+    this.thumbCache.clear();
+    this.thumbInFlight.clear();
     this.pdf = null;
     if (this.loadingTask) {
       try {

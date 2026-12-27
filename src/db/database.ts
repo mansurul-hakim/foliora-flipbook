@@ -10,7 +10,7 @@ import type {
 
 export const DEFAULT_PREFERENCES: AppPreferences = {
   theme: 'warm-wooden',
-  lightingMode: 'window',
+  lightingMode: 'room',
   paperWarmth: 0.06,
   roomLight: 0.72,
 };
@@ -125,6 +125,7 @@ export async function getPreferences(): Promise<AppPreferences> {
   return {
     theme,
     lightingMode:
+      lightingMode === 'room' ||
       lightingMode === 'candle' ||
       lightingMode === 'window' ||
       lightingMode === 'lamp' ||
