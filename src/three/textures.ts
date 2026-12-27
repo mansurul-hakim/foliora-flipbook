@@ -10,6 +10,7 @@ export interface ShelfTheme3DPalette {
   backPanelGrain: string;
   ambientColor: number;
   ambientIntensity: number;
+  envIntensity: number;
   keyLightColor: number;
   keyLightIntensity: number;
   fillLightColor: number;
@@ -21,61 +22,64 @@ export interface ShelfTheme3DPalette {
 
 export const SHELF_THEME_PALETTES: Record<ShelfTheme, ShelfTheme3DPalette> = {
   'warm-wooden': {
-    background: 0x22150e,
-    woodBase: '#6e4527',
-    woodGrain: '#4c2c16',
-    woodHighlight: '#8e5e38',
-    backPanelBase: '#362115',
-    backPanelGrain: '#24140c',
-    ambientColor: 0xffe4c4,
+    background: 0x261810,
+    woodBase: '#7c4f2d',
+    woodGrain: '#54321a',
+    woodHighlight: '#a16d43',
+    backPanelBase: '#452b1b',
+    backPanelGrain: '#2d1a10',
+    ambientColor: 0xfff0dc,
     ambientIntensity: 0.72,
-    keyLightColor: 0xffd59e,
-    keyLightIntensity: 1.85,
-    fillLightColor: 0xd9a874,
-    fillLightIntensity: 0.65,
-    rimLightColor: 0xffc478,
-    rimLightIntensity: 0.55,
-    woodRoughness: 0.58,
+    envIntensity: 0.65,
+    keyLightColor: 0xffe4bc,
+    keyLightIntensity: 2.05,
+    fillLightColor: 0xe6c8a2,
+    fillLightIntensity: 0.72,
+    rimLightColor: 0xffd394,
+    rimLightIntensity: 0.5,
+    woodRoughness: 0.56,
   },
   'modern-minimal': {
-    background: 0xefeae0,
-    woodBase: '#d8c5a8',
-    woodGrain: '#bfa888',
-    woodHighlight: '#e8dac4',
-    backPanelBase: '#e4ddd1',
-    backPanelGrain: '#d7cebf',
+    // Bright museum-grade gallery studio look (luminous warm alabaster + pale matte oak)
+    background: 0xeae6de,
+    woodBase: '#e3dcd0',
+    woodGrain: '#d1c7b8',
+    woodHighlight: '#f2ede4',
+    backPanelBase: '#ebe7df',
+    backPanelGrain: '#e2ddd3',
     ambientColor: 0xffffff,
-    ambientIntensity: 1.08,
-    keyLightColor: 0xfff8ee,
-    keyLightIntensity: 1.45,
-    fillLightColor: 0xe6edf5,
-    fillLightIntensity: 0.7,
-    rimLightColor: 0xfff4e0,
-    rimLightIntensity: 0.35,
-    woodRoughness: 0.72,
+    ambientIntensity: 0.85,
+    envIntensity: 0.78,
+    keyLightColor: 0xfffcf5,
+    keyLightIntensity: 1.95,
+    fillLightColor: 0xf0f4fa,
+    fillLightIntensity: 0.68,
+    rimLightColor: 0xffffff,
+    rimLightIntensity: 0.3,
+    woodRoughness: 0.78,
   },
   'dark-walnut': {
-    background: 0x120d0a,
-    woodBase: '#3d2a1e',
-    woodGrain: '#23160f',
-    woodHighlight: '#573d2c',
-    backPanelBase: '#1d1510',
-    backPanelGrain: '#120c09',
-    ambientColor: 0xead4b4,
+    background: 0x15100c,
+    woodBase: '#4a3324',
+    woodGrain: '#2b1c12',
+    woodHighlight: '#674935',
+    backPanelBase: '#241a14',
+    backPanelGrain: '#17100c',
+    ambientColor: 0xf4e3cc,
     ambientIntensity: 0.58,
-    keyLightColor: 0xffce8a,
-    keyLightIntensity: 1.9,
-    fillLightColor: 0x9c7b5c,
-    fillLightIntensity: 0.55,
-    rimLightColor: 0xe8b263,
-    rimLightIntensity: 0.65,
-    woodRoughness: 0.52,
+    envIntensity: 0.55,
+    keyLightColor: 0xffd9a0,
+    keyLightIntensity: 2.05,
+    fillLightColor: 0xb89a78,
+    fillLightIntensity: 0.56,
+    rimLightColor: 0xf0be72,
+    rimLightIntensity: 0.55,
+    woodRoughness: 0.5,
   },
 };
 
 /**
- * Generates a tileable procedural wood grain texture on an offscreen canvas.
- * Zero external network files — loads instantaneously and works 100% offline.
+ * Generates a tileable procedural wood grain texture with fine organic wood fibers.
  */
 export function createWoodTexture(
   baseColor: string,
@@ -94,20 +98,19 @@ export function createWoodTexture(
     ctx.fillStyle = baseColor;
     ctx.fillRect(0, 0, width, height);
 
-    // Subtle organic wood fibers
-    const fiberCount = 95;
+    const fiberCount = 115;
     for (let i = 0; i < fiberCount; i++) {
       const yBase = (i / fiberCount) * height;
       ctx.beginPath();
       ctx.strokeStyle = i % 3 === 0 ? highlightColor : grainColor;
-      ctx.globalAlpha = i % 3 === 0 ? 0.14 : 0.22 + (i % 5) * 0.03;
-      ctx.lineWidth = 1 + (i % 4) * 0.65;
+      ctx.globalAlpha = i % 3 === 0 ? 0.13 : 0.2 + (i % 5) * 0.025;
+      ctx.lineWidth = 0.8 + (i % 4) * 0.55;
 
-      const waveAmp = 2.5 + (i % 7) * 0.9;
-      const waveFreq = 0.012 + (i % 5) * 0.003;
-      const phase = i * 0.7;
+      const waveAmp = 2.0 + (i % 7) * 0.85;
+      const waveFreq = 0.011 + (i % 5) * 0.0028;
+      const phase = i * 0.72;
 
-      for (let x = 0; x <= width; x += 16) {
+      for (let x = 0; x <= width; x += 14) {
         const y =
           yBase +
           Math.sin(x * waveFreq + phase) * waveAmp +
@@ -118,8 +121,7 @@ export function createWoodTexture(
       ctx.stroke();
     }
 
-    // Subtle soft varnish sheen gradient
-    ctx.globalAlpha = 0.12;
+    ctx.globalAlpha = 0.1;
     const grad = ctx.createLinearGradient(0, 0, 0, height);
     grad.addColorStop(0, highlightColor);
     grad.addColorStop(0.5, 'transparent');
@@ -142,10 +144,86 @@ export function createWoodTexture(
 }
 
 /**
- * Generates realistic stacked paper-edge striping texture for the sides/top/bottom of a 3D book.
+ * Generates a fine tactile woven bookbinder's linen/cloth bump map.
+ * Gives hardcover boards and rounded spines photorealistic fabric micro-texture under light.
  */
-export function createPaperEdgeTexture(warmth = 0.25): THREE.CanvasTexture {
-  const width = 128;
+export function createLinenClothBumpTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    ctx.fillStyle = '#808080';
+    ctx.fillRect(0, 0, size, size);
+
+    // Interlaced horizontal & vertical linen threads
+    for (let y = 0; y < size; y += 3) {
+      const shade = 112 + ((y * 17) % 34);
+      ctx.fillStyle = `rgb(${shade},${shade},${shade})`;
+      ctx.fillRect(0, y, size, 1.5);
+    }
+    for (let x = 0; x < size; x += 3) {
+      const shade = 116 + ((x * 23) % 32);
+      ctx.fillStyle = `rgba(${shade},${shade},${shade},0.55)`;
+      ctx.fillRect(x, 0, 1.5, size);
+    }
+    // Subtle slub / organic fabric thread variation
+    for (let i = 0; i < 420; i++) {
+      const x = (i * 73) % size;
+      const y = (i * 139) % size;
+      const v = i % 2 === 0 ? 158 : 96;
+      ctx.fillStyle = `rgba(${v},${v},${v},0.35)`;
+      ctx.fillRect(x, y, i % 3 === 0 ? 5 : 2, 1.5);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(6, 8);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Generates an ultra-subtle rag paper grain bump texture so open pages look
+ * like tactile matte book stock instead of smooth CG plastic.
+ */
+export function createPaperFiberBumpTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    ctx.fillStyle = '#808080';
+    ctx.fillRect(0, 0, size, size);
+
+    for (let i = 0; i < 3200; i++) {
+      const x = (i * 53 + ((i * i) % 19)) % size;
+      const y = (i * 97 + ((i * 7) % 23)) % size;
+      const v = 114 + ((i * 29) % 28);
+      ctx.fillStyle = `rgb(${v},${v},${v})`;
+      ctx.fillRect(x, y, 2, 1);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(4, 5);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Generates high-density realistic stacked paper-sheet striations for fanned book page edges.
+ */
+export function createPaperEdgeTexture(warmth = 0.2): THREE.CanvasTexture {
+  const width = 256;
   const height = 256;
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -153,25 +231,27 @@ export function createPaperEdgeTexture(warmth = 0.25): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d');
 
   if (ctx) {
-    const r = Math.round(244 - warmth * 12);
-    const g = Math.round(237 - warmth * 18);
-    const b = Math.round(221 - warmth * 28);
+    const r = Math.round(247 - warmth * 8);
+    const g = Math.round(244 - warmth * 12);
+    const b = Math.round(236 - warmth * 20);
     ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
     ctx.fillRect(0, 0, width, height);
 
-    // Fine individual sheet striations
+    // Dense fine paper sheet edges (mimicking hundreds of real pages)
     for (let x = 0; x < width; x += 2) {
-      const shade = (Math.sin(x * 1.7) * 0.5 + 0.5) * 16;
-      ctx.fillStyle = `rgba(92, 68, 44, ${(0.05 + shade * 0.008).toFixed(3)})`;
+      const wave = Math.sin(x * 0.9) * 0.5 + 0.5;
+      const irregular = ((x * 37) % 11) / 11;
+      const alpha = 0.08 + wave * 0.09 + irregular * 0.08;
+      ctx.fillStyle = `rgba(68, 56, 42, ${alpha.toFixed(3)})`;
       ctx.fillRect(x, 0, 1, height);
     }
 
-    // Gentle edge shadow near cover boards
+    // Soft bevel darkening near hardcover boards
     const edgeGrad = ctx.createLinearGradient(0, 0, width, 0);
-    edgeGrad.addColorStop(0, 'rgba(35, 22, 12, 0.28)');
-    edgeGrad.addColorStop(0.12, 'rgba(35, 22, 12, 0)');
-    edgeGrad.addColorStop(0.88, 'rgba(35, 22, 12, 0)');
-    edgeGrad.addColorStop(1, 'rgba(35, 22, 12, 0.28)');
+    edgeGrad.addColorStop(0, 'rgba(30, 22, 14, 0.22)');
+    edgeGrad.addColorStop(0.08, 'rgba(30, 22, 14, 0)');
+    edgeGrad.addColorStop(0.92, 'rgba(30, 22, 14, 0)');
+    edgeGrad.addColorStop(1, 'rgba(30, 22, 14, 0.22)');
     ctx.fillStyle = edgeGrad;
     ctx.fillRect(0, 0, width, height);
   }
@@ -185,35 +265,110 @@ export function createPaperEdgeTexture(warmth = 0.25): THREE.CanvasTexture {
 }
 
 /**
- * Generates a subtle tactile cream parchment texture used on interior endpapers & fallback pages.
+ * Generates an authentic braided striped cloth headband / tailband texture
+ * tucked between the rounded leather spine and curved page block.
  */
-export function createPaperSurfaceTexture(
-  label?: string
-): THREE.CanvasTexture {
-  const width = 512;
-  const height = 720;
+export function createHeadbandTexture(accentHex = '#581f29'): THREE.CanvasTexture {
+  const width = 256;
+  const height = 64;
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d');
 
   if (ctx) {
-    ctx.fillStyle = '#f8f2e4';
+    ctx.fillStyle = '#efe9dc';
     ctx.fillRect(0, 0, width, height);
 
-    // Gentle paper fiber speckles
-    for (let i = 0; i < 600; i++) {
+    // Diagonal woven alternating thread bands
+    ctx.fillStyle = accentHex;
+    for (let x = -height; x < width + height; x += 14) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x + 7, 0);
+      ctx.lineTo(x + 19, height);
+      ctx.lineTo(x + 12, height);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Fine cord bead highlight along top edge
+    const bead = ctx.createLinearGradient(0, 0, 0, height);
+    bead.addColorStop(0, 'rgba(255,255,255,0.28)');
+    bead.addColorStop(0.45, 'rgba(0,0,0,0)');
+    bead.addColorStop(1, 'rgba(0,0,0,0.34)');
+    ctx.fillStyle = bead;
+    ctx.fillRect(0, 0, width, height);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Generates a soft studio ambient-occlusion contact shadow texture placed beneath
+ * standing books on the shelf and beneath the open book on the reading desk.
+ */
+export function createSoftContactShadowTexture(): THREE.CanvasTexture {
+  const w = 256;
+  const h = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    ctx.clearRect(0, 0, w, h);
+    ctx.save();
+    ctx.filter = 'blur(22px)';
+    ctx.fillStyle = 'rgba(18, 12, 8, 0.52)';
+    ctx.beginPath();
+    ctx.roundRect(38, 38, w - 76, h - 76, 26);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Generates a bright, crisp natural ivory paper surface texture for endpapers & blank pages.
+ */
+export function createPaperSurfaceTexture(
+  label?: string
+): THREE.CanvasTexture {
+  const width = 640;
+  const height = 900;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    ctx.fillStyle = '#faf8f2';
+    ctx.fillRect(0, 0, width, height);
+
+    for (let i = 0; i < 700; i++) {
       const x = (i * 197) % width;
       const y = (i * 313) % height;
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(130, 105, 75, 0.045)' : 'rgba(255, 255, 255, 0.25)';
+      ctx.fillStyle =
+        i % 2 === 0
+          ? 'rgba(130, 112, 88, 0.035)'
+          : 'rgba(255, 255, 255, 0.35)';
       ctx.fillRect(x, y, 2, 2);
     }
 
     if (label) {
-      ctx.fillStyle = '#6f5c47';
-      ctx.font = 'italic 22px Georgia, serif';
+      ctx.fillStyle = '#5a4e40';
+      ctx.font = 'italic 26px "Cormorant Garamond", Georgia, serif';
       ctx.textAlign = 'center';
-      ctx.fillText(label, width / 2, height / 2);
+      ctx.fillText(label, width / 2, height / 2, width - 120);
     }
   }
 
@@ -224,17 +379,18 @@ export function createPaperSurfaceTexture(
 }
 
 const SPINE_PALETTES = [
-  { bg: '#4e2720', accent: '#d6aa63' }, // Burgundy leather
-  { bg: '#213830', accent: '#d4af68' }, // Forest green cloth
-  { bg: '#233148', accent: '#d8b46d' }, // Classic navy linen
-  { bg: '#563922', accent: '#dfb56b' }, // Saddle leather
-  { bg: '#3e2d44', accent: '#d5b274' }, // Plum cloth
-  { bg: '#3b3727', accent: '#d2ad62' }, // Olive buckram
+  { bg: '#561f2b', accent: '#dec18c', ink: '#e7cf9e' }, // Classic Burgundy Cloth
+  { bg: '#678db0', accent: '#233240', ink: '#1e2c3a' }, // Heritage Sky Blue Linen
+  { bg: '#aba6a1', accent: '#2a2826', ink: '#2c2927' }, // Warm Archival Grey Cloth
+  { bg: '#264438', accent: '#dec389', ink: '#e5cd98' }, // Deep Botanical Green Cloth
+  { bg: '#273852', accent: '#dfc48b', ink: '#e7cf9c' }, // Classic Navy Buckram
+  { bg: '#66432a', accent: '#e5c68b', ink: '#edd29c' }, // Saddle Tan Leather
 ];
 
 export function pickBookBindingPalette(seed: string): {
   bg: string;
   accent: string;
+  ink: string;
 } {
   let hash = 0;
   for (let i = 0; i < seed.length; i++) {
@@ -244,56 +400,65 @@ export function pickBookBindingPalette(seed: string): {
 }
 
 /**
- * Generates an embossed leather/cloth spine texture with book title and antique gold bands.
+ * Generates a photorealistic woven-cloth spine texture with classic horizontal rules,
+ * crisp serif vertical title, and publisher colophon emblem.
  */
 export function createBookSpineTexture(
   title: string,
-  palette: { bg: string; accent: string }
+  palette: { bg: string; accent: string; ink: string }
 ): THREE.CanvasTexture {
-  const width = 128;
-  const height = 512;
+  const width = 256;
+  const height = 1024;
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d');
 
   if (ctx) {
-    // Rich leather gradient across spine curvature
+    ctx.fillStyle = palette.bg;
+    ctx.fillRect(0, 0, width, height);
+
+    // Subtle cylindrical edge shading so the rounded spine feels sculptural
     const grad = ctx.createLinearGradient(0, 0, width, 0);
-    grad.addColorStop(0, '#120a07');
-    grad.addColorStop(0.18, palette.bg);
-    grad.addColorStop(0.5, palette.bg);
-    grad.addColorStop(0.84, palette.bg);
-    grad.addColorStop(1, '#120a07');
+    grad.addColorStop(0, 'rgba(0,0,0,0.28)');
+    grad.addColorStop(0.14, 'rgba(255,255,255,0.06)');
+    grad.addColorStop(0.45, 'rgba(255,255,255,0.04)');
+    grad.addColorStop(0.86, 'rgba(0,0,0,0.08)');
+    grad.addColorStop(1, 'rgba(0,0,0,0.32)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, width, height);
 
-    // Subtle sheen highlight along left-center of spine
-    const sheen = ctx.createLinearGradient(0, 0, width, 0);
-    sheen.addColorStop(0.2, 'rgba(255,255,255,0)');
-    sheen.addColorStop(0.38, 'rgba(255,245,225,0.14)');
-    sheen.addColorStop(0.58, 'rgba(255,255,255,0)');
-    ctx.fillStyle = sheen;
-    ctx.fillRect(0, 0, width, height);
-
-    // Classic embossed gold ribs
-    ctx.fillStyle = palette.accent;
-    ctx.globalAlpha = 0.72;
-    for (const y of [44, 54, 456, 466]) {
-      ctx.fillRect(14, y, width - 28, 3);
+    // Subtle cloth weave
+    ctx.fillStyle = 'rgba(255,255,255,0.025)';
+    for (let y = 0; y < height; y += 4) {
+      ctx.fillRect(0, y, width, 1);
     }
+
+    // Classic embossed top & bottom binding rules
+    ctx.fillStyle = palette.accent;
+    ctx.globalAlpha = 0.85;
+    ctx.fillRect(20, 44, width - 40, 4);
+    ctx.fillRect(20, 56, width - 40, 2);
+    ctx.fillRect(20, height - 62, width - 40, 2);
+    ctx.fillRect(20, height - 50, width - 40, 4);
     ctx.globalAlpha = 1;
 
-    // Vertical book title along spine
+    // Small classic publisher mark at bottom of spine
+    ctx.strokeStyle = palette.ink;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(width / 2 - 18, height - 126, 36, 36);
+    ctx.strokeRect(width / 2 - 10, height - 118, 20, 20);
+
+    // Vertical serif book title
     ctx.save();
-    ctx.translate(width / 2, height / 2);
-    ctx.rotate(-Math.PI / 2);
-    ctx.fillStyle = palette.accent;
-    ctx.font = '600 24px Georgia, serif';
+    ctx.translate(width / 2, height * 0.46);
+    ctx.rotate(Math.PI / 2);
+    ctx.fillStyle = palette.ink;
+    ctx.font = '600 42px "Cormorant Garamond", Georgia, serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const clipped = title.length > 26 ? `${title.slice(0, 25)}…` : title;
-    ctx.fillText(clipped, 0, 0, height - 140);
+    const clipped = title.length > 30 ? `${title.slice(0, 29)}…` : title;
+    ctx.fillText(clipped, 0, 0, height - 290);
     ctx.restore();
   }
 
@@ -304,15 +469,16 @@ export function createBookSpineTexture(
 }
 
 /**
- * Creates a classic hardcover fallback front cover texture when a PDF has no cover blob.
+ * Creates a museum-grade cloth hardcover fallback cover with double gold foil border
+ * and classical floral emblem medallion when a PDF has no cover image.
  */
 export function createFallbackCoverTexture(
   title: string,
   author: string,
-  palette: { bg: string; accent: string }
+  palette: { bg: string; accent: string; ink: string }
 ): THREE.CanvasTexture {
-  const width = 420;
-  const height = 580;
+  const width = 768;
+  const height = 1080;
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -322,52 +488,74 @@ export function createFallbackCoverTexture(
     ctx.fillStyle = palette.bg;
     ctx.fillRect(0, 0, width, height);
 
-    // Subtle cloth vignette
-    const grad = ctx.createLinearGradient(0, 0, width, height);
-    grad.addColorStop(0, 'rgba(255, 240, 210, 0.12)');
-    grad.addColorStop(0.5, 'rgba(0, 0, 0, 0)');
-    grad.addColorStop(1, 'rgba(0, 0, 0, 0.35)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, width, height);
+    // Subtle cloth vignette & left French-joint hinge groove
+    const crease = ctx.createLinearGradient(0, 0, 56, 0);
+    crease.addColorStop(0, 'rgba(0,0,0,0.34)');
+    crease.addColorStop(0.38, 'rgba(255,255,255,0.09)');
+    crease.addColorStop(0.58, 'rgba(0,0,0,0.28)');
+    crease.addColorStop(0.78, 'rgba(255,255,255,0.06)');
+    crease.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = crease;
+    ctx.fillRect(0, 0, 56, height);
 
-    // Gold border frame
+    // Double classical foil border
     ctx.strokeStyle = palette.accent;
     ctx.lineWidth = 3;
-    ctx.strokeRect(28, 28, width - 56, height - 56);
-    ctx.lineWidth = 1;
-    ctx.globalAlpha = 0.6;
-    ctx.strokeRect(36, 36, width - 72, height - 72);
+    ctx.strokeRect(72, 54, width - 118, height - 108);
+    ctx.lineWidth = 1.4;
+    ctx.globalAlpha = 0.65;
+    ctx.strokeRect(86, 68, width - 146, height - 136);
     ctx.globalAlpha = 1;
 
-    // Wrapped serif title
-    ctx.fillStyle = '#f7ebd4';
-    ctx.font = '700 34px Georgia, serif';
+    // Classical botanical medallion emblem in center
+    const cx = width * 0.52;
+    const cy = height * 0.56;
+    ctx.strokeStyle = palette.accent;
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 118, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = palette.accent;
+    for (let k = -3; k <= 3; k++) {
+      ctx.save();
+      ctx.translate(cx, cy + 16);
+      ctx.rotate(k * 0.24);
+      ctx.beginPath();
+      ctx.ellipse(0, -52, 9, 44, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Crisp uppercase serif book title
+    ctx.fillStyle = palette.ink;
+    ctx.font = '600 48px "Cormorant Garamond", Georgia, serif';
     ctx.textAlign = 'center';
 
-    const words = title.split(/\s+/);
+    const words = title.toUpperCase().split(/\s+/);
     const lines: string[] = [];
     let current = '';
     for (const word of words) {
       const test = current ? `${current} ${word}` : word;
-      if (ctx.measureText(test).width > width - 110 && current) {
+      if (ctx.measureText(test).width > width - 210 && current) {
         lines.push(current);
         current = word;
       } else {
         current = test;
       }
-      if (lines.length >= 4) break;
+      if (lines.length >= 3) break;
     }
-    if (current && lines.length < 5) lines.push(current);
+    if (current && lines.length < 4) lines.push(current);
 
-    const startY = 200 - (lines.length - 1) * 20;
+    const startY = 230 - (lines.length - 1) * 26;
     lines.forEach((line, idx) => {
-      ctx.fillText(line, width / 2, startY + idx * 44);
+      ctx.fillText(line, cx, startY + idx * 60);
     });
 
     if (author) {
-      ctx.fillStyle = palette.accent;
-      ctx.font = 'italic 20px Georgia, serif';
-      ctx.fillText(author, width / 2, height - 88, width - 100);
+      ctx.fillStyle = palette.ink;
+      ctx.font = '500 30px "Cormorant Garamond", Georgia, serif';
+      ctx.fillText(author.toUpperCase(), cx, height - 132, width - 200);
     }
   }
 
@@ -378,12 +566,12 @@ export function createFallbackCoverTexture(
 }
 
 /**
- * Loads a Blob (e.g. WebP/JPEG cover thumbnail) into a crisp Three.js Texture
- * with a subtle book-spine crease overlay baked in for tactile realism.
+ * Loads a cover Blob into a crisp high-anisotropy Three.js Texture with an authentic
+ * pressed vertical French-joint hinge groove along the spine edge.
  */
 export function loadCoverBlobTexture(
   blob: Blob,
-  maxAnisotropy = 4
+  maxAnisotropy = 8
 ): Promise<THREE.CanvasTexture> {
   return new Promise((resolve, reject) => {
     const objectUrl = URL.createObjectURL(blob);
@@ -398,20 +586,24 @@ export function loadCoverBlobTexture(
       if (ctx) {
         ctx.drawImage(img, 0, 0);
 
-        // Subtle left spine-hinge crease shadow for physical hardcover feel
-        const creaseWidth = Math.max(12, Math.round(canvas.width * 0.055));
-        const crease = ctx.createLinearGradient(0, 0, creaseWidth, 0);
-        crease.addColorStop(0, 'rgba(0, 0, 0, 0.36)');
+        // Pressed French-joint bookbinding hinge groove along the left edge
+        const creaseW = Math.max(16, Math.round(canvas.width * 0.06));
+        const crease = ctx.createLinearGradient(0, 0, creaseW, 0);
+        crease.addColorStop(0, 'rgba(0, 0, 0, 0.34)');
         crease.addColorStop(0.32, 'rgba(255, 255, 255, 0.14)');
-        crease.addColorStop(0.58, 'rgba(0, 0, 0, 0.2)');
+        crease.addColorStop(0.55, 'rgba(0, 0, 0, 0.28)');
+        crease.addColorStop(0.76, 'rgba(255, 255, 255, 0.08)');
         crease.addColorStop(1, 'rgba(0, 0, 0, 0)');
         ctx.fillStyle = crease;
-        ctx.fillRect(0, 0, creaseWidth, canvas.height);
+        ctx.fillRect(0, 0, creaseW, canvas.height);
       }
 
       const tex = new THREE.CanvasTexture(canvas);
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.anisotropy = maxAnisotropy;
+      tex.generateMipmaps = true;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
       tex.needsUpdate = true;
       resolve(tex);
     };

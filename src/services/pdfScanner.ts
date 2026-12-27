@@ -45,7 +45,7 @@ async function canvasToCompressedBlob(
  */
 async function renderCoverThumbnail(
   pdf: PDFDocumentProxy,
-  targetWidth = 420
+  targetWidth = 760
 ): Promise<{ coverBlob: Blob | null; coverAspectRatio: number }> {
   const page = await pdf.getPage(1);
   const baseViewport = page.getViewport({ scale: 1 });

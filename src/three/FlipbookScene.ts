@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { ambientAudio } from '../services/ambientAudio';
 import {
   PdfBookSession,
@@ -8,8 +9,12 @@ import type { BookRecord, LightingMode, ShelfTheme } from '../types/book';
 import { clamp } from '../utils/format';
 import { AmbienceRig } from './ambienceRig';
 import {
+  createHeadbandTexture,
+  createLinenClothBumpTexture,
   createPaperEdgeTexture,
+  createPaperFiberBumpTexture,
   createPaperSurfaceTexture,
+  createSoftContactShadowTexture,
   createWoodTexture,
   pickBookBindingPalette,
   SHELF_THEME_PALETTES,
@@ -32,14 +37,19 @@ export interface FlipbookSceneCallbacks {
   onUserActivity?: () => void;
 }
 
-const SHEET_SEG_X = 32;
+const SHEET_SEG_X = 36;
 const SHEET_SEG_Y = 12;
-const REST_SEG_X = 26;
+const REST_SEG_X = 30;
 const REST_SEG_Y = 10;
 
+/**
+ * Organic open-book spine-to-fore-edge page arch curve.
+ * Gently dips into the central spine valley (u=0), arches gracefully upward across the page body,
+ * and settles smoothly toward the outer fore-edge (u=1) — matching real physical book mechanics.
+ */
 function organicPageArch(u: number): number {
-  // u in [0, 1] from spine (0) to outer fore-edge (1)
-  return Math.sin(Math.pow(clamp(u, 0, 1), 0.72) * Math.PI) * 0.125 + 0.012;
+  const s = clamp(u, 0, 1);
+  return Math.sin(Math.pow(s, 0.68) * Math.PI) * 0.135 + 0.012;
 }
 
 function easeOutCubic(t: number): number {
@@ -47,9 +57,66 @@ function easeOutCubic(t: number): number {
 }
 
 /**
- * Modular Three.js 3D Flipbook Engine.
- * Supports adaptive 2-page spread (desktop/landscape) and 1-page curved focus view (mobile/portrait),
- * interactive drag-to-curl physics, dynamic left/right paper stack thickness, and smooth zoom/pan.
+ * Builds a photorealistic curved, gently fanned 3D page-block geometry matching the exact
+ * `organicPageArch(u)` profile of the resting pages, with a realistic outer fore-edge page fan!
+ */
+function createCurvedPageStackGeometry(
+  side: 'left' | 'right',
+  pageW: number,
+  pageH: number,
+  stackDepth: number
+): THREE.ExtrudeGeometry {
+  const steps = 22;
+  const fanExtra = Math.min(0.11, stackDepth * 0.42);
+  const sign = side === 'right' ? 1 : -1;
+
+  // Build 2D cross-section in (X, Z) — extruded along Y (page height)
+  const shape = new THREE.Shape();
+
+  // Top curved surface hugging cleanly underneath the open resting page
+  for (let i = 0; i <= steps; i++) {
+    const u = i / steps;
+    const x = sign * u * pageW;
+    const z = organicPageArch(u) - 0.012;
+    if (i === 0) shape.moveTo(x, z);
+    else shape.lineTo(x, z);
+  }
+
+  // Outer fanned fore-edge sloping gently outward as sheets stack toward the hardcover board
+  const outerBottomX = sign * (pageW + fanExtra);
+  const bottomZ = -stackDepth;
+  shape.lineTo(outerBottomX, bottomZ);
+
+  // Bottom resting flat on the hardcover board back to the spine valley
+  shape.lineTo(sign * 0.015, bottomZ);
+  shape.closePath();
+
+  const extrude = new THREE.ExtrudeGeometry(shape, {
+    depth: pageH - 0.02,
+    bevelEnabled: false,
+    curveSegments: 1,
+  });
+
+  // +90 deg around X maps shape's +Y directly to world +Z (upward toward viewer)
+  // and extrude's Z depth to world -Y (centered vertically along page height)!
+  extrude.translate(0, 0, -(pageH - 0.02) / 2);
+  extrude.rotateX(Math.PI / 2);
+
+  // Clean UV scaling on extruded side edges so fine paper striations align along the fanned sheets
+  const uv = extrude.attributes.uv;
+  for (let i = 0; i < uv.count; i++) {
+    uv.setXY(i, uv.getX(i) * 5.5, uv.getY(i) * 0.8);
+  }
+  uv.needsUpdate = true;
+  extrude.computeVertexNormals();
+  return extrude;
+}
+
+/**
+ * Photorealistic Three.js 3D Flipbook Engine.
+ * Features RoomEnvironment studio IBL, NeutralToneMapping, sculpted curved fanned page blocks,
+ * woven cloth headbands/tailbands, cloth-bumped overhanging boards, paper-fiber bump maps,
+ * 2K print-sharp PDF page textures, and tight full-viewport zoomed reading framing.
  */
 export class FlipbookScene {
   private container: HTMLElement;
@@ -60,8 +127,9 @@ export class FlipbookScene {
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
+  private envRT: THREE.WebGLRenderTarget;
 
-  // Lighting (cleanly exposed for Phase 4 Candle/Window/Lamp/Dark modes)
+  // Lighting & environment rig
   private ambientLight: THREE.HemisphereLight;
   private keyLight: THREE.DirectionalLight;
   private fillLight: THREE.DirectionalLight;
@@ -72,19 +140,29 @@ export class FlipbookScene {
 
   // Book geometry & materials
   private bookGroup = new THREE.Group();
-  private pageW = 2.0;
-  private pageH = 2.75;
+  private pageW = 2.04;
+  private pageH = 2.92;
   private maxStackDepth = 0.24;
 
+  private linenBumpTex: THREE.CanvasTexture;
+  private paperFiberBumpTex: THREE.CanvasTexture;
   private paperEdgeTex: THREE.CanvasTexture;
   private blankPaperTex: THREE.CanvasTexture;
   private coverEndpaperTex: THREE.CanvasTexture;
+  private contactShadowTex: THREE.CanvasTexture;
+  private stackEdgeMat!: THREE.MeshStandardMaterial;
 
   private leftBoardMesh!: THREE.Mesh;
   private rightBoardMesh!: THREE.Mesh;
   private spineMesh!: THREE.Mesh;
+  private topHeadbandMesh!: THREE.Mesh;
+  private bottomHeadbandMesh!: THREE.Mesh;
+  private deskShadowMesh!: THREE.Mesh;
+
   private leftStackMesh!: THREE.Mesh;
   private rightStackMesh!: THREE.Mesh;
+  private lastLeftDepth = -1;
+  private lastRightDepth = -1;
 
   private leftPageMesh!: THREE.Mesh;
   private rightPageMesh!: THREE.Mesh;
@@ -107,9 +185,9 @@ export class FlipbookScene {
   private currentPage: number;
   private layoutMode: ReaderLayoutMode;
   private autoLayout = true;
-  private lightingMode: LightingMode = 'lamp';
-  private paperWarmth = 0.22;
-  private deskDimness = 0.2;
+  private lightingMode: LightingMode = 'window';
+  private paperWarmth = 0.08;
+  private deskDimness = 0.12;
 
   // Camera zoom & pan
   private zoom = 1;
@@ -118,17 +196,17 @@ export class FlipbookScene {
   private panY = 0;
   private targetPanX = 0;
   private targetPanY = 0;
-  private baseCamZ = 5.2;
+  private baseCamZ = 4.65;
 
   // Interactive page turn / drag state
   private isFlipping = false;
   private isDraggingTurn = false;
   private isPanning = false;
   private flipDirection: 'next' | 'prev' = 'next';
-  private turnProgress = 0; // 0 = sitting on right side, 1 = sitting on left side
+  private turnProgress = 0;
   private turnTarget = 0;
   private turnVelocity = 0;
-  private cornerBias = 0; // -1 (top) .. +1 (bottom)
+  private cornerBias = 0;
   private pendingTargetPage: number | null = null;
 
   private pointerDownX = 0;
@@ -169,15 +247,15 @@ export class FlipbookScene {
       0.58,
       0.88
     );
-    this.pageH = 2.86;
+    this.pageH = 2.94;
     this.pageW = this.pageH * aspect;
     this.maxStackDepth = clamp(
-      0.08 + Math.log10(this.pageCount + 1) * 0.085,
-      0.09,
-      0.28
+      0.11 + Math.log10(this.pageCount + 1) * 0.085,
+      0.12,
+      0.30
     );
 
-    // Renderer
+    // Photorealistic neutral renderer for true ivory paper & crisp jet-black ink
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
       alpha: false,
@@ -187,8 +265,9 @@ export class FlipbookScene {
     this.renderer.setSize(width, height);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.06;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 1.04;
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
@@ -199,30 +278,41 @@ export class FlipbookScene {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(palette.background);
 
-    this.camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 40);
+    // Physical studio IBL reflections
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const roomEnv = new RoomEnvironment();
+    this.envRT = pmrem.fromScene(roomEnv, 0.04);
+    roomEnv.dispose();
+    pmrem.dispose();
+    this.scene.environment = this.envRT.texture;
+    this.scene.environmentIntensity = 0.56;
 
-    // Warm desk study lighting
-    this.ambientLight = new THREE.HemisphereLight(0xfff1dc, 0x261810, 0.92);
+    this.camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 40);
+
+    // Soft studio shadows (1024px on-demand shadow map + smooth contact shadow plane)
+    this.ambientLight = new THREE.HemisphereLight(0xfff8ee, 0x261810, 0.88);
     this.scene.add(this.ambientLight);
 
-    this.keyLight = new THREE.DirectionalLight(0xffe5be, 1.55);
-    this.keyLight.position.set(1.8, 3.6, 6.2);
+    this.keyLight = new THREE.DirectionalLight(0xfff5e4, 1.5);
+    this.keyLight.position.set(-3.2, 3.6, 6.4);
     this.keyLight.castShadow = true;
     this.keyLight.shadow.mapSize.set(1024, 1024);
+    this.keyLight.shadow.radius = 3;
     this.keyLight.shadow.camera.near = 1;
     this.keyLight.shadow.camera.far = 18;
     this.keyLight.shadow.camera.left = -4.5;
     this.keyLight.shadow.camera.right = 4.5;
-    this.keyLight.shadow.camera.top = 3.5;
-    this.keyLight.shadow.camera.bottom = -3.5;
+    this.keyLight.shadow.camera.top = 3.6;
+    this.keyLight.shadow.camera.bottom = -3.6;
     this.keyLight.shadow.bias = -0.0005;
+    this.keyLight.shadow.normalBias = 0.014;
     this.scene.add(this.keyLight);
 
-    this.fillLight = new THREE.DirectionalLight(0xdfe8f5, 0.48);
-    this.fillLight.position.set(-4.2, -1.5, 4.4);
+    this.fillLight = new THREE.DirectionalLight(0xe6eef8, 0.48);
+    this.fillLight.position.set(4.4, -1.4, 4.6);
     this.scene.add(this.fillLight);
 
-    // Wooden desk surface behind/under the open book
+    // Reading desk surface
     this.deskWoodTex = createWoodTexture(
       palette.backPanelBase,
       palette.backPanelGrain,
@@ -232,39 +322,48 @@ export class FlipbookScene {
     this.deskWoodTex.repeat.set(3, 3);
     this.deskMat = new THREE.MeshStandardMaterial({
       map: this.deskWoodTex,
-      roughness: 0.78,
-      metalness: 0.04,
-      color: new THREE.Color(0xc8b8a4),
+      roughness: 0.82,
+      metalness: 0.02,
+      color: new THREE.Color(0xb8a38d),
     });
-    const deskGeo = new THREE.PlaneGeometry(24, 18);
+    const deskGeo = new THREE.PlaneGeometry(26, 20);
     this.disposables.push(deskGeo, this.deskWoodTex, this.deskMat);
     this.deskMesh = new THREE.Mesh(deskGeo, this.deskMat);
-    this.deskMesh.position.set(0, 0, -0.34);
+    this.deskMesh.position.set(0, 0, -0.35);
     this.deskMesh.receiveShadow = true;
     this.scene.add(this.deskMesh);
 
     this.ambienceRig = new AmbienceRig(
       this.scene,
       this.deskMat,
+      this.deskWoodTex,
       this.ambientLight,
       this.keyLight,
       this.fillLight
     );
 
+    // PBR procedural micro-textures
+    this.linenBumpTex = createLinenClothBumpTexture();
+    this.paperFiberBumpTex = createPaperFiberBumpTexture();
     this.paperEdgeTex = createPaperEdgeTexture(this.paperWarmth);
     this.blankPaperTex = createPaperSurfaceTexture();
     this.coverEndpaperTex = createPaperSurfaceTexture(this.book.title);
+    this.contactShadowTex = createSoftContactShadowTexture();
     this.disposables.push(
+      this.linenBumpTex,
+      this.paperFiberBumpTex,
       this.paperEdgeTex,
       this.blankPaperTex,
-      this.coverEndpaperTex
+      this.coverEndpaperTex,
+      this.contactShadowTex
     );
 
     this.buildBookGeometry();
     this.scene.add(this.bookGroup);
 
-    // Subtle organic reading tilt so the open book looks tactile & three-dimensional
-    this.bookGroup.rotation.x = -0.045;
+    // Subtle natural eye-level reading perspective showing curved bottom page edge & headband!
+    this.bookGroup.rotation.x = -0.095;
+    this.bookGroup.position.y = 0.08;
 
     this.updateCameraFraming(width, height);
     this.setLightingMode(this.lightingMode);
@@ -272,7 +371,6 @@ export class FlipbookScene {
     this.syncLayoutVisuals();
     void this.refreshVisibleTextures();
 
-    // Pointer listeners for drag-to-flip, click-to-turn, and zoomed pan
     const dom = this.renderer.domElement;
     dom.addEventListener('pointerdown', this.handlePointerDown);
     dom.addEventListener('pointermove', this.handlePointerMove);
@@ -289,23 +387,52 @@ export class FlipbookScene {
 
   private buildBookGeometry(): void {
     const palette = pickBookBindingPalette(this.book.id + this.book.title);
+
+    // Cloth-bumped overhanging hardcover boards (burgundy/navy/green linen texture!)
     const boardMat = new THREE.MeshStandardMaterial({
       color: new THREE.Color(palette.bg),
-      roughness: 0.68,
-      metalness: 0.08,
+      bumpMap: this.linenBumpTex,
+      bumpScale: 0.012,
+      roughness: 0.82,
+      metalness: 0.04,
+      envMapIntensity: 0.45,
     });
-    const stackEdgeMat = new THREE.MeshStandardMaterial({
+    this.stackEdgeMat = new THREE.MeshStandardMaterial({
       map: this.paperEdgeTex,
-      roughness: 0.9,
+      roughness: 0.95,
       metalness: 0.0,
+      envMapIntensity: 0.25,
     });
-    this.disposables.push(boardMat, stackEdgeMat);
+    const headbandTex = createHeadbandTexture(palette.bg);
+    const headbandMat = new THREE.MeshStandardMaterial({
+      map: headbandTex,
+      roughness: 0.88,
+      metalness: 0.0,
+      envMapIntensity: 0.3,
+    });
+    this.disposables.push(boardMat, this.stackEdgeMat, headbandTex, headbandMat);
 
-    const boardPadW = 0.09;
-    const boardPadH = 0.12;
-    const boardThick = 0.04;
+    const boardPadW = 0.14;
+    const boardPadH = 0.14;
+    const boardThick = 0.045;
 
-    // Hardcover Boards
+    // Grounded soft ambient occlusion shadow right beneath the open book boards
+    const deskShadowGeo = new THREE.PlaneGeometry(
+      (this.pageW + boardPadW) * 2.24,
+      (this.pageH + boardPadH) * 1.18
+    );
+    const deskShadowMat = new THREE.MeshBasicMaterial({
+      map: this.contactShadowTex,
+      transparent: true,
+      opacity: 0.48,
+      depthWrite: false,
+    });
+    this.disposables.push(deskShadowGeo, deskShadowMat);
+    this.deskShadowMesh = new THREE.Mesh(deskShadowGeo, deskShadowMat);
+    this.deskShadowMesh.position.set(0.06, -0.05, -this.maxStackDepth - 0.055);
+    this.bookGroup.add(this.deskShadowMesh);
+
+    // Overhanging Left & Right Cloth Hardcover Boards
     const boardGeo = new THREE.BoxGeometry(
       this.pageW + boardPadW,
       this.pageH + boardPadH,
@@ -315,7 +442,7 @@ export class FlipbookScene {
 
     this.leftBoardMesh = new THREE.Mesh(boardGeo, boardMat);
     this.leftBoardMesh.position.set(
-      -(this.pageW + boardPadW) / 2,
+      -(this.pageW + boardPadW) / 2 - 0.02,
       0,
       -this.maxStackDepth - boardThick / 2
     );
@@ -325,7 +452,7 @@ export class FlipbookScene {
 
     this.rightBoardMesh = new THREE.Mesh(boardGeo, boardMat);
     this.rightBoardMesh.position.set(
-      (this.pageW + boardPadW) / 2,
+      (this.pageW + boardPadW) / 2 + 0.02,
       0,
       -this.maxStackDepth - boardThick / 2
     );
@@ -333,53 +460,110 @@ export class FlipbookScene {
     this.rightBoardMesh.receiveShadow = true;
     this.bookGroup.add(this.rightBoardMesh);
 
-    // Central leather spine
-    const spineGeo = new THREE.BoxGeometry(0.16, this.pageH + boardPadH, 0.05);
+    // Sculpted rounded central spine bridge connecting both hardcover boards
+    const spineGeo = new THREE.CylinderGeometry(
+      0.11,
+      0.11,
+      this.pageH + boardPadH,
+      18,
+      1,
+      false,
+      Math.PI / 2,
+      Math.PI
+    );
     this.disposables.push(spineGeo);
     this.spineMesh = new THREE.Mesh(spineGeo, boardMat);
-    this.spineMesh.position.set(0, 0, -this.maxStackDepth - 0.025);
+    this.spineMesh.scale.set(1.45, 1, 0.48);
+    this.spineMesh.position.set(0, 0, -this.maxStackDepth - 0.032);
     this.spineMesh.castShadow = true;
     this.bookGroup.add(this.spineMesh);
 
-    // Dynamic Left & Right Paper Stacks (unit Z scaled dynamically by reading progress)
-    const stackGeo = new THREE.BoxGeometry(this.pageW - 0.02, this.pageH - 0.02, 1);
-    this.disposables.push(stackGeo);
+    // Authentic Woven Striped Cloth Headband (top) & Tailband (bottom) at the spine arch
+    const bandGeo = new THREE.CylinderGeometry(
+      0.12,
+      0.12,
+      0.048,
+      18,
+      1,
+      true,
+      0,
+      Math.PI
+    );
+    this.disposables.push(bandGeo);
 
-    this.leftStackMesh = new THREE.Mesh(stackGeo, stackEdgeMat);
+    this.bottomHeadbandMesh = new THREE.Mesh(bandGeo, headbandMat);
+    this.bottomHeadbandMesh.rotation.z = Math.PI;
+    this.bottomHeadbandMesh.scale.set(1.35, 1, 0.65);
+    this.bottomHeadbandMesh.position.set(
+      0,
+      -(this.pageH / 2 + 0.005),
+      -this.maxStackDepth * 0.48
+    );
+    this.bookGroup.add(this.bottomHeadbandMesh);
+
+    this.topHeadbandMesh = new THREE.Mesh(bandGeo, headbandMat);
+    this.topHeadbandMesh.rotation.z = Math.PI;
+    this.topHeadbandMesh.scale.set(1.35, 1, 0.65);
+    this.topHeadbandMesh.position.set(
+      0,
+      this.pageH / 2 + 0.005,
+      -this.maxStackDepth * 0.48
+    );
+    this.bookGroup.add(this.topHeadbandMesh);
+
+    // Sculpted Curved Fanned Page Stacks
+    const initLeftGeo = createCurvedPageStackGeometry(
+      'left',
+      this.pageW,
+      this.pageH,
+      0.08
+    );
+    const initRightGeo = createCurvedPageStackGeometry(
+      'right',
+      this.pageW,
+      this.pageH,
+      this.maxStackDepth
+    );
+    this.leftStackMesh = new THREE.Mesh(initLeftGeo, this.stackEdgeMat);
     this.leftStackMesh.castShadow = true;
     this.leftStackMesh.receiveShadow = true;
     this.bookGroup.add(this.leftStackMesh);
 
-    this.rightStackMesh = new THREE.Mesh(stackGeo, stackEdgeMat);
+    this.rightStackMesh = new THREE.Mesh(initRightGeo, this.stackEdgeMat);
     this.rightStackMesh.castShadow = true;
     this.rightStackMesh.receiveShadow = true;
     this.bookGroup.add(this.rightStackMesh);
 
-    // Curved Resting Left Page (x in [-pageW, 0])
+    // Curved Resting Left & Right Open Pages (high matte roughness + low env reflection for jet-black ink!)
     const leftGeo = this.createCurvedRestingPageGeometry('left');
     this.leftPageMat = new THREE.MeshStandardMaterial({
       map: this.coverEndpaperTex,
-      roughness: 0.88,
+      bumpMap: this.paperFiberBumpTex,
+      bumpScale: 0.0022,
+      roughness: 0.98,
       metalness: 0.0,
+      envMapIntensity: 0.18,
     });
     this.disposables.push(leftGeo, this.leftPageMat);
     this.leftPageMesh = new THREE.Mesh(leftGeo, this.leftPageMat);
     this.leftPageMesh.receiveShadow = true;
     this.bookGroup.add(this.leftPageMesh);
 
-    // Curved Resting Right Page (x in [0, pageW])
     const rightGeo = this.createCurvedRestingPageGeometry('right');
     this.rightPageMat = new THREE.MeshStandardMaterial({
       map: this.blankPaperTex,
-      roughness: 0.88,
+      bumpMap: this.paperFiberBumpTex,
+      bumpScale: 0.0022,
+      roughness: 0.98,
       metalness: 0.0,
+      envMapIntensity: 0.18,
     });
     this.disposables.push(rightGeo, this.rightPageMat);
     this.rightPageMesh = new THREE.Mesh(rightGeo, this.rightPageMat);
     this.rightPageMesh.receiveShadow = true;
     this.bookGroup.add(this.rightPageMesh);
 
-    // Turning Sheet (double-face curved mesh)
+    // Turning Sheet (double-face curved mesh with non-mirrored back UV)
     this.turningFrontGeo = new THREE.PlaneGeometry(
       this.pageW,
       this.pageH,
@@ -393,7 +577,6 @@ export class FlipbookScene {
       SHEET_SEG_Y
     );
 
-    // Flip horizontal UV on the back face so when turned 180deg onto the left side, text reads upright!
     const backUv = this.turningBackGeo.attributes.uv;
     for (let i = 0; i < backUv.count; i++) {
       backUv.setX(i, 1 - backUv.getX(i));
@@ -402,14 +585,20 @@ export class FlipbookScene {
 
     this.turningFrontMat = new THREE.MeshStandardMaterial({
       map: this.blankPaperTex,
-      roughness: 0.86,
+      bumpMap: this.paperFiberBumpTex,
+      bumpScale: 0.002,
+      roughness: 0.96,
       metalness: 0.0,
+      envMapIntensity: 0.18,
       side: THREE.FrontSide,
     });
     this.turningBackMat = new THREE.MeshStandardMaterial({
       map: this.blankPaperTex,
-      roughness: 0.86,
+      bumpMap: this.paperFiberBumpTex,
+      bumpScale: 0.002,
+      roughness: 0.96,
       metalness: 0.0,
+      envMapIntensity: 0.18,
       side: THREE.BackSide,
     });
 
@@ -439,17 +628,17 @@ export class FlipbookScene {
     this.turningGroup.visible = false;
     this.bookGroup.add(this.turningGroup);
 
-    // Soft cast shadow plane moving across resting pages during a turn
+    // Moving soft shadow across resting pages during a turn
     const shadowGeo = new THREE.PlaneGeometry(this.pageW * 0.42, this.pageH);
     this.turnShadowMat = new THREE.MeshBasicMaterial({
-      color: 0x120a05,
+      color: 0x160e08,
       transparent: true,
       opacity: 0,
       depthWrite: false,
     });
     this.disposables.push(shadowGeo, this.turnShadowMat);
     this.turnShadowMesh = new THREE.Mesh(shadowGeo, this.turnShadowMat);
-    this.turnShadowMesh.position.set(0, 0, 0.145);
+    this.turnShadowMesh.position.set(0, 0, 0.155);
     this.turnShadowMesh.visible = false;
     this.bookGroup.add(this.turnShadowMesh);
   }
@@ -466,9 +655,9 @@ export class FlipbookScene {
     const pos = geo.attributes.position;
 
     for (let i = 0; i < pos.count; i++) {
-      const origX = pos.getX(i); // [-pageW/2, +pageW/2]
+      const origX = pos.getX(i);
       const x = side === 'right' ? origX + this.pageW / 2 : origX - this.pageW / 2;
-      const u = Math.abs(x) / this.pageW; // 0 at spine, 1 at outer fore-edge
+      const u = Math.abs(x) / this.pageW;
       const z = organicPageArch(u);
       pos.setXYZ(i, x, pos.getY(i), z);
     }
@@ -478,10 +667,6 @@ export class FlipbookScene {
     return geo;
   }
 
-  /**
-   * Computes real-time 3D curved page-curl vertices for the turning sheet.
-   * t = 0 lies flush on right side; t = 1 lies flush on left side.
-   */
   private updateTurningSheetGeometry(t: number, cornerBias: number): void {
     const clampedT = clamp(t, 0, 1);
     const curlStrength = Math.sin(clampedT * Math.PI);
@@ -493,16 +678,14 @@ export class FlipbookScene {
     const rows = SHEET_SEG_Y + 1;
 
     for (let row = 0; row < rows; row++) {
-      const vNorm = row / SHEET_SEG_Y; // 0 (top) .. 1 (bottom)
+      const vNorm = row / SHEET_SEG_Y;
       const y = (0.5 - vNorm) * this.pageH;
-      // Subtle vertical corner lead/lag when dragging from top or bottom corner
       const cornerSkew = cornerBias * (vNorm - 0.5) * 0.32 * curlStrength;
 
       for (let col = 0; col < cols; col++) {
-        const u = col / SHEET_SEG_X; // 0 at spine .. 1 at outer fore-edge
+        const u = col / SHEET_SEG_X;
         const idx = row * cols + col;
 
-        // Flexible paper bend: outer edge trails behind the spine angle mid-flip
         const flexLag = Math.pow(u, 1.35) * 0.44 * curlStrength;
         const angle = clamp(pivotAngle - flexLag - cornerSkew, 0, Math.PI);
         const radius = u * this.pageW;
@@ -511,9 +694,8 @@ export class FlipbookScene {
         const liftArch =
           Math.sin(angle) * radius * 0.86 +
           organicPageArch(u) * (1 - curlStrength * 0.62) +
-          0.014;
+          0.015;
 
-        // Tiny normal offset prevents any Z-fighting between front and back faces
         const nx = Math.sin(angle);
         const nz = Math.cos(angle);
 
@@ -527,17 +709,11 @@ export class FlipbookScene {
     this.turningFrontGeo.computeVertexNormals();
     this.turningBackGeo.computeVertexNormals();
 
-    // Update moving soft shadow across resting pages underneath
     this.turnShadowMesh.visible = curlStrength > 0.02;
     this.turnShadowMesh.position.x = Math.cos(pivotAngle) * this.pageW * 0.46;
-    this.turnShadowMat.opacity = curlStrength * 0.22;
+    this.turnShadowMat.opacity = curlStrength * 0.2;
   }
 
-  /**
-   * Computes which PDF page numbers belong on the left and right sides for a given currentPage.
-   * Spread mode follows true physical book pagination:
-   * Page 1 (Cover/Title) sits on the right; Page 2-3, 4-5, etc. form facing spreads.
-   */
   public getSpreadPages(page = this.currentPage): {
     leftPage: number | null;
     rightPage: number | null;
@@ -573,35 +749,56 @@ export class FlipbookScene {
     return leftPage - 2;
   }
 
-  /**
-   * Updates book group centering & dynamic paper stack thickness based on layout & progress.
-   */
+  private updateCurvedStacks(leftDepth: number, rightDepth: number): void {
+    if (Math.abs(leftDepth - this.lastLeftDepth) > 0.015) {
+      const nextGeo = createCurvedPageStackGeometry(
+        'left',
+        this.pageW,
+        this.pageH,
+        leftDepth
+      );
+      this.leftStackMesh.geometry.dispose();
+      this.leftStackMesh.geometry = nextGeo;
+      this.lastLeftDepth = leftDepth;
+    }
+
+    if (Math.abs(rightDepth - this.lastRightDepth) > 0.015) {
+      const nextGeo = createCurvedPageStackGeometry(
+        'right',
+        this.pageW,
+        this.pageH,
+        rightDepth
+      );
+      this.rightStackMesh.geometry.dispose();
+      this.rightStackMesh.geometry = nextGeo;
+      this.lastRightDepth = rightDepth;
+    }
+  }
+
   private syncLayoutVisuals(): void {
     const progress =
       this.pageCount > 1 ? (this.currentPage - 1) / (this.pageCount - 1) : 0;
 
     if (this.layoutMode === 'single') {
-      // Center the right/active single page right in the middle of the screen
       this.bookGroup.position.x = -this.pageW / 2;
       this.leftBoardMesh.visible = false;
       this.leftStackMesh.visible = false;
       this.leftPageMesh.visible = false;
-      this.spineMesh.visible = true;
-      this.spineMesh.position.x = -0.04;
+      this.topHeadbandMesh.visible = false;
+      this.bottomHeadbandMesh.visible = false;
+      this.deskShadowMesh.position.x = this.pageW / 2;
+      this.deskShadowMesh.scale.x = 0.56;
 
-      const rightThickness = Math.max(0.025, (1 - progress * 0.65) * this.maxStackDepth);
+      const rightDepth = Math.max(0.04, (1 - progress * 0.6) * this.maxStackDepth);
+      this.updateCurvedStacks(0.03, rightDepth);
+
       this.rightStackMesh.visible = true;
-      this.rightStackMesh.scale.z = rightThickness;
-      this.rightStackMesh.position.set(
-        this.pageW / 2,
-        0,
-        -rightThickness / 2
-      );
       this.rightBoardMesh.visible = true;
-      this.rightBoardMesh.position.z = -rightThickness - 0.025;
-      this.spineMesh.position.z = -rightThickness - 0.02;
+      this.rightBoardMesh.position.z = -rightDepth - 0.024;
+      this.spineMesh.visible = true;
+      this.spineMesh.position.set(-0.04, 0, -rightDepth - 0.022);
+      this.deskShadowMesh.position.z = -rightDepth - 0.055;
     } else {
-      // True 2-page spread centered at spine x = 0
       this.bookGroup.position.x = 0;
       this.leftBoardMesh.visible = true;
       this.rightBoardMesh.visible = true;
@@ -609,37 +806,33 @@ export class FlipbookScene {
       this.spineMesh.position.x = 0;
       this.leftPageMesh.visible = true;
       this.rightPageMesh.visible = true;
+      this.topHeadbandMesh.visible = true;
+      this.bottomHeadbandMesh.visible = true;
+      this.deskShadowMesh.position.x = 0.06;
+      this.deskShadowMesh.scale.x = 1;
 
-      const leftThickness = Math.max(0.02, progress * this.maxStackDepth);
-      const rightThickness = Math.max(0.02, (1 - progress) * this.maxStackDepth);
+      const leftDepth = Math.max(0.035, progress * this.maxStackDepth);
+      const rightDepth = Math.max(0.035, (1 - progress) * this.maxStackDepth);
+      this.updateCurvedStacks(leftDepth, rightDepth);
 
       this.leftStackMesh.visible = true;
-      this.leftStackMesh.scale.z = leftThickness;
-      this.leftStackMesh.position.set(
-        -this.pageW / 2,
-        0,
-        -leftThickness / 2
-      );
-
       this.rightStackMesh.visible = true;
-      this.rightStackMesh.scale.z = rightThickness;
-      this.rightStackMesh.position.set(
-        this.pageW / 2,
-        0,
-        -rightThickness / 2
-      );
 
-      this.leftBoardMesh.position.z = -leftThickness - 0.025;
-      this.rightBoardMesh.position.z = -rightThickness - 0.025;
-      this.spineMesh.position.z = -Math.max(leftThickness, rightThickness) - 0.02;
+      const maxD = Math.max(leftDepth, rightDepth);
+      this.leftBoardMesh.position.z = -leftDepth - 0.024;
+      this.rightBoardMesh.position.z = -rightDepth - 0.024;
+      this.spineMesh.position.z = -maxD - 0.022;
+      this.bottomHeadbandMesh.position.z = -maxD * 0.42;
+      this.topHeadbandMesh.position.z = -maxD * 0.42;
+      this.deskShadowMesh.position.z = -maxD - 0.055;
     }
+    this.renderer.shadowMap.needsUpdate = true;
   }
 
   private async refreshVisibleTextures(): Promise<void> {
     const { leftPage, rightPage } = this.getSpreadPages(this.currentPage);
     const sideRight: PageSide = this.layoutMode === 'single' ? 'single' : 'right';
 
-    // Apply immediately if cached, else render asynchronously
     if (this.layoutMode === 'spread') {
       if (leftPage !== null) {
         const peek = this.session.peekTexture(leftPage, 'left');
@@ -684,7 +877,6 @@ export class FlipbookScene {
       this.rightPageMat.needsUpdate = true;
     }
 
-    // Background prefetch adjacent pages so next/prev turns are instantaneous
     const prefetchList: Array<{ page: number; side: PageSide }> = [];
     if (this.layoutMode === 'single') {
       prefetchList.push(
@@ -707,9 +899,6 @@ export class FlipbookScene {
     this.requestRender();
   }
 
-  /**
-   * Prepares textures for a smooth forward or backward page turn without visual popping.
-   */
   private beginTurnVisuals(
     direction: 'next' | 'prev',
     targetPage: number,
@@ -762,10 +951,6 @@ export class FlipbookScene {
         });
       }
     } else if (direction === 'next') {
-      // Forward spread turn: right page peels over to left!
-      // Front of turning sheet = cur.rightPage
-      // Back of turning sheet = next.leftPage
-      // Underneath right resting page = next.rightPage
       const frontTex = cur.rightPage
         ? this.session.peekTexture(cur.rightPage, 'right')
         : null;
@@ -776,7 +961,8 @@ export class FlipbookScene {
         ? this.session.peekTexture(next.rightPage, 'right')
         : null;
 
-      this.turningFrontMat.map = frontTex ?? this.rightPageMat.map ?? this.blankPaperTex;
+      this.turningFrontMat.map =
+        frontTex ?? this.rightPageMat.map ?? this.blankPaperTex;
       this.turningFrontMat.needsUpdate = true;
 
       this.turningBackMat.map = backTex ?? this.blankPaperTex;
@@ -807,10 +993,6 @@ export class FlipbookScene {
         });
       }
     } else {
-      // Backward spread turn: left page peels back to right!
-      // Back of turning sheet (visible at t=1 on left) = cur.leftPage
-      // Front of turning sheet (lands at t=0 on right) = next.rightPage
-      // Underneath left resting page = next.leftPage (or coverEndpaper)
       const backTex = cur.leftPage
         ? this.session.peekTexture(cur.leftPage, 'left')
         : null;
@@ -821,7 +1003,8 @@ export class FlipbookScene {
         ? this.session.peekTexture(next.leftPage, 'left')
         : null;
 
-      this.turningBackMat.map = backTex ?? this.leftPageMat.map ?? this.blankPaperTex;
+      this.turningBackMat.map =
+        backTex ?? this.leftPageMat.map ?? this.blankPaperTex;
       this.turningBackMat.needsUpdate = true;
 
       this.turningFrontMat.map = frontTex ?? this.blankPaperTex;
@@ -883,10 +1066,6 @@ export class FlipbookScene {
     return true;
   }
 
-  /**
-   * Jumps to any target page (e.g. from Table of Contents or scrubber) with a
-   * crisp 3D page-turn animation in the appropriate direction.
-   */
   public goToPage(page: number, animate = true): void {
     const safeTarget = clamp(Math.round(page), 1, this.pageCount);
     const curSpread = this.getSpreadPages(this.currentPage);
@@ -954,6 +1133,7 @@ export class FlipbookScene {
       this.pageW,
       this.deskDimness
     );
+    this.renderer.shadowMap.needsUpdate = true;
     this.requestRender();
   }
 
@@ -975,17 +1155,15 @@ export class FlipbookScene {
     this.requestRender();
   }
 
-  /**
-   * Adjusts warm paper tint and ambient room dimness while preserving the active lighting mode.
-   */
   public applyReadingComfort(paperWarmth: number, deskDimness: number): void {
     this.paperWarmth = clamp(paperWarmth, 0, 1);
     this.deskDimness = clamp(deskDimness, 0, 1);
 
+    // Preserve crisp paper luminosity even at higher warmth values
     const paperColor = new THREE.Color().setRGB(
       1,
-      1 - this.paperWarmth * 0.065,
-      1 - this.paperWarmth * 0.16
+      1 - this.paperWarmth * 0.045,
+      1 - this.paperWarmth * 0.125
     );
     this.leftPageMat.color.copy(paperColor);
     this.rightPageMat.color.copy(paperColor);
@@ -1002,20 +1180,24 @@ export class FlipbookScene {
     this.requestRender();
   }
 
+  /**
+   * Tight, focused full-viewport book framing (~88% of viewport height) so every word is
+   * large, crisp, and immediately comfortable to read without needing manual zoom.
+   */
   private updateCameraFraming(width: number, height: number): void {
     const aspect = width / Math.max(height, 1);
     this.camera.aspect = aspect;
 
     const targetW =
-      this.layoutMode === 'single' ? this.pageW * 1.18 : this.pageW * 2.16;
-    const targetH = this.pageH * 1.18;
+      this.layoutMode === 'single' ? this.pageW * 1.14 : this.pageW * 2.24;
+    const targetH = this.pageH * 1.16;
 
     const vFov = THREE.MathUtils.degToRad(this.camera.fov);
     const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect);
 
-    const distH = (targetH * 0.54) / Math.tan(vFov / 2);
-    const distW = (targetW * 0.54) / Math.tan(hFov / 2);
-    this.baseCamZ = clamp(Math.max(distH, distW), 3.6, 10.2);
+    const distH = (targetH * 0.52) / Math.tan(vFov / 2);
+    const distW = (targetW * 0.52) / Math.tan(hFov / 2);
+    this.baseCamZ = clamp(Math.max(distH, distW), 3.4, 9.6);
 
     this.applyCameraTransform();
     this.camera.updateProjectionMatrix();
@@ -1023,7 +1205,7 @@ export class FlipbookScene {
 
   private applyCameraTransform(): void {
     const z = this.baseCamZ / this.zoom;
-    this.camera.position.set(this.panX, this.panY - 0.12 / this.zoom, z);
+    this.camera.position.set(this.panX, this.panY - 0.16 / this.zoom, z);
     this.camera.lookAt(this.panX, this.panY, 0);
   }
 
@@ -1053,14 +1235,13 @@ export class FlipbookScene {
 
     if (this.activePointerId !== e.pointerId) return;
 
-    // Zoomed panning
     if (this.isPanning) {
       const dx = e.clientX - this.lastPointerX;
       const dy = e.clientY - this.lastPointerY;
       this.lastPointerX = e.clientX;
       this.lastPointerY = e.clientY;
 
-      const panScale = 0.0045 / this.zoom;
+      const panScale = 0.0042 / this.zoom;
       const maxPanX = this.pageW * (this.zoom - 1) * 0.72;
       const maxPanY = this.pageH * (this.zoom - 1) * 0.55;
       this.targetPanX = clamp(this.targetPanX - dx * panScale, -maxPanX, maxPanX);
@@ -1072,9 +1253,8 @@ export class FlipbookScene {
     const totalDx = e.clientX - this.pointerDownX;
     const rect = this.renderer.domElement.getBoundingClientRect();
     const relY = clamp((e.clientY - rect.top) / Math.max(rect.height, 1), 0, 1);
-    const bias = (relY - 0.5) * 2; // -1 top .. +1 bottom
+    const bias = (relY - 0.5) * 2;
 
-    // Begin live interactive page curl drag once horizontal motion exceeds threshold
     if (!this.isDraggingTurn && !this.isFlipping && Math.abs(totalDx) > 12) {
       if (totalDx < 0) {
         const nextTarget = this.getNextTargetPage();
@@ -1132,11 +1312,13 @@ export class FlipbookScene {
       this.isDraggingTurn = false;
       const flickSpeed = Math.abs(totalDx) / elapsed;
       if (this.flipDirection === 'next') {
-        const commit = this.turnProgress > 0.28 || (totalDx < -35 && flickSpeed > 0.35);
+        const commit =
+          this.turnProgress > 0.28 || (totalDx < -35 && flickSpeed > 0.35);
         this.turnTarget = commit ? 1 : 0;
         if (commit) ambientAudio.playPageFlip();
       } else {
-        const commit = this.turnProgress < 0.72 || (totalDx > 35 && flickSpeed > 0.35);
+        const commit =
+          this.turnProgress < 0.72 || (totalDx > 35 && flickSpeed > 0.35);
         this.turnTarget = commit ? 0 : 1;
         if (commit) ambientAudio.playPageFlip();
       }
@@ -1144,7 +1326,6 @@ export class FlipbookScene {
       return;
     }
 
-    // Tap / Click on right or left page zone turns page cleanly
     if (Math.hypot(totalDx, totalDy) < 12 && !this.isFlipping) {
       if (relX > 0.56) {
         this.turnNext(bias);
@@ -1206,15 +1387,35 @@ export class FlipbookScene {
     this.rafId = requestAnimationFrame(this.tick);
   }
 
+  private lastIdleCandleDraw = 0;
+
   private tick = (now: number): void => {
     this.rafId = null;
     if (this.isDisposed) return;
 
     const dt = Math.min((now - this.lastFrameTime) / 1000, 0.05);
     this.lastFrameTime = now;
-    let needsMoreFrames = this.ambienceRig.update(now * 0.001);
 
-    // Smooth zoom & pan damping
+    const isInteracting =
+      this.isFlipping ||
+      this.isDraggingTurn ||
+      Math.abs(this.targetZoom - this.zoom) > 0.001 ||
+      Math.abs(this.targetPanX - this.panX) > 0.001 ||
+      Math.abs(this.targetPanY - this.panY) > 0.001;
+
+    const ambienceAnimating = this.ambienceRig.update(now * 0.001);
+
+    // When only Candlelight flame is idling, render at smooth ~18fps instead of saturating 60fps
+    if (!isInteracting && ambienceAnimating && now - this.lastIdleCandleDraw < 55) {
+      this.rafId = requestAnimationFrame(this.tick);
+      return;
+    }
+    if (ambienceAnimating) {
+      this.lastIdleCandleDraw = now;
+    }
+
+    let needsMoreFrames = ambienceAnimating;
+
     const zoomDiff = this.targetZoom - this.zoom;
     const panXDiff = this.targetPanX - this.panX;
     const panYDiff = this.targetPanY - this.panY;
@@ -1231,11 +1432,15 @@ export class FlipbookScene {
       needsMoreFrames = true;
     }
 
-    // Smooth curved page-turn completion or spring-back
     if (this.isFlipping && !this.isDraggingTurn) {
       const diff = this.turnTarget - this.turnProgress;
-      const speed = 2.45; // ~450-520ms organic physical page flip
-      const step = Math.sign(diff) * Math.min(Math.abs(diff), dt * speed * (0.65 + easeOutCubic(1 - Math.abs(diff)) * 0.55));
+      const speed = 2.45;
+      const step =
+        Math.sign(diff) *
+        Math.min(
+          Math.abs(diff),
+          dt * speed * (0.65 + easeOutCubic(1 - Math.abs(diff)) * 0.55)
+        );
       this.turnProgress = clamp(this.turnProgress + step, 0, 1);
       this.turnVelocity = step / Math.max(dt, 0.001);
 
@@ -1244,7 +1449,6 @@ export class FlipbookScene {
       if (Math.abs(this.turnTarget - this.turnProgress) > 0.004) {
         needsMoreFrames = true;
       } else {
-        // Turn finished! Commit or revert page cleanly
         const committed =
           (this.flipDirection === 'next' && this.turnTarget === 1) ||
           (this.flipDirection === 'prev' && this.turnTarget === 0);
@@ -1260,13 +1464,17 @@ export class FlipbookScene {
         this.syncLayoutVisuals();
         void this.refreshVisibleTextures();
         this.emitState();
-        needsMoreFrames = true; // One final crisp settle frame
+        needsMoreFrames = true;
       }
     }
 
     this.renderer.render(this.scene, this.camera);
 
-    if (needsMoreFrames || this.isDraggingTurn || Math.abs(this.turnVelocity) > 999) {
+    if (
+      needsMoreFrames ||
+      this.isDraggingTurn ||
+      Math.abs(this.turnVelocity) > 999
+    ) {
       this.rafId = requestAnimationFrame(this.tick);
     }
   };
@@ -1287,6 +1495,9 @@ export class FlipbookScene {
     dom.removeEventListener('wheel', this.handleWheel);
 
     this.ambienceRig.dispose();
+    this.envRT.dispose();
+    this.leftStackMesh.geometry.dispose();
+    this.rightStackMesh.geometry.dispose();
 
     for (const item of this.disposables) {
       item.dispose();

@@ -104,7 +104,7 @@ export function FlipbookReader({
   const [lightingMode, setLightingMode] =
     useState<LightingMode>(initialLightingMode);
   const [paperWarmth, setPaperWarmth] = useState(initialPaperWarmth);
-  const [deskDimness, setDeskDimness] = useState(0.22);
+  const [deskDimness, setDeskDimness] = useState(0.1);
   const [soundEnabled, setSoundEnabled] = useState(false);
 
   // Inline TOC / Info Editor inside TOC drawer
@@ -131,10 +131,14 @@ export function FlipbookReader({
   }, []);
 
   useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
     idleTimerRef.current = window.setTimeout(() => {
       setIsChromeIdle(true);
     }, 3000);
     return () => {
+      document.body.style.overflow = prevOverflow;
       if (idleTimerRef.current !== null) {
         window.clearTimeout(idleTimerRef.current);
       }
@@ -161,7 +165,8 @@ export function FlipbookReader({
         const isMobile = window.innerWidth < 760;
         const session = new PdfBookSession({
           maxCacheEntries: isMobile ? 8 : 12,
-          targetWidth: isMobile ? 760 : 1024,
+          maxAnisotropy: 16,
+          targetWidth: isMobile ? 1280 : 1760,
         });
         sessionRef.current = session;
         await session.load(blob);
@@ -186,7 +191,7 @@ export function FlipbookReader({
         );
 
         scene.setLightingMode(initialLightingMode);
-        scene.applyReadingComfort(initialPaperWarmth, 0.22);
+        scene.applyReadingComfort(initialPaperWarmth, 0.1);
         sceneRef.current = scene;
         setIsLoading(false);
       } catch (err) {

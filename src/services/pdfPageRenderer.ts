@@ -15,9 +15,8 @@ interface CacheEntry {
 
 /**
  * Keeps a single PDFDocumentProxy open for the lifetime of a reading session
- * and renders pages to crisp HiDPI Three.js CanvasTextures backed by an LRU cache.
- * Automatically pre-renders adjacent pages and disposes evicted textures to keep
- * mobile GPU/RAM usage low even on 500+ page PDFs.
+ * and renders pages to 2K print-sharp Three.js CanvasTextures backed by an LRU cache.
+ * Includes authentic 2.8% reverse-page ink bleed-through and refined spine-gutter shading.
  */
 export class PdfBookSession {
   private loadingTask: PDFDocumentLoadingTask | null = null;
@@ -39,8 +38,8 @@ export class PdfBookSession {
     targetWidth?: number;
   }) {
     this.maxCacheEntries = options?.maxCacheEntries ?? 10;
-    this.maxAnisotropy = options?.maxAnisotropy ?? 8;
-    this.targetWidth = options?.targetWidth ?? 960;
+    this.maxAnisotropy = options?.maxAnisotropy ?? 16;
+    this.targetWidth = options?.targetWidth ?? 1680;
   }
 
   public async load(pdfBlob: Blob): Promise<{
@@ -56,7 +55,6 @@ export class PdfBookSession {
     this.pdf = await this.loadingTask.promise;
     this.pageCount = this.pdf.numPages;
 
-    // Inspect page 1 (or page 2 if present) to lock accurate physical book proportions
     try {
       const samplePage = await this.pdf.getPage(Math.min(2, this.pageCount));
       const vp = samplePage.getViewport({ scale: 1 });
@@ -78,9 +76,6 @@ export class PdfBookSession {
     return `${pageNum}:${side}`;
   }
 
-  /**
-   * Returns a cached texture immediately if available without triggering async work.
-   */
   public peekTexture(
     pageNum: number,
     side: PageSide
@@ -91,10 +86,6 @@ export class PdfBookSession {
     return entry.texture;
   }
 
-  /**
-   * Renders (or fetches from LRU cache) a crisp HiDPI page texture with subtle
-   * real-paper warmth and spine-gutter shading baked onto the inner edge.
-   */
   public async getPageTexture(
     pageNum: number,
     side: PageSide
@@ -121,6 +112,57 @@ export class PdfBookSession {
     }
   }
 
+  /**
+   * Renders a fast low-res mirrored copy of the physical reverse page to simulate
+   * authentic ~2.8% thin-paper ink bleed-through (adds tactile physical realism).
+   */
+  private async drawReverseBleedThrough(
+    targetCtx: CanvasRenderingContext2D,
+    targetW: number,
+    targetH: number,
+    pageNum: number
+  ): Promise<void> {
+    if (!this.pdf || this.isDisposed || pageNum <= 1) return;
+    // Physical reverse side of the same paper sheet
+    const reversePageNum = pageNum % 2 === 0 ? pageNum - 1 : pageNum + 1;
+    if (reversePageNum < 2 || reversePageNum > this.pageCount) return;
+
+    try {
+      const revPage = await this.pdf.getPage(reversePageNum);
+      if (this.isDisposed) {
+        revPage.cleanup();
+        return;
+      }
+      const baseVp = revPage.getViewport({ scale: 1 });
+      const lowScale = clamp(360 / Math.max(baseVp.width, 1), 0.25, 0.85);
+      const vp = revPage.getViewport({ scale: lowScale });
+
+      const scratch = document.createElement('canvas');
+      scratch.width = Math.max(1, Math.round(vp.width));
+      scratch.height = Math.max(1, Math.round(vp.height));
+      const sCtx = scratch.getContext('2d');
+      if (sCtx) {
+        sCtx.fillStyle = '#ffffff';
+        sCtx.fillRect(0, 0, scratch.width, scratch.height);
+        await revPage.render({ canvas: scratch, canvasContext: sCtx, viewport: vp })
+          .promise;
+
+        targetCtx.save();
+        targetCtx.globalAlpha = 0.028;
+        targetCtx.globalCompositeOperation = 'multiply';
+        targetCtx.translate(targetW, 0);
+        targetCtx.scale(-1, 1);
+        targetCtx.drawImage(scratch, 0, 0, targetW, targetH);
+        targetCtx.restore();
+      }
+      revPage.cleanup();
+      scratch.width = 0;
+      scratch.height = 0;
+    } catch {
+      // Bleed-through is purely cosmetic; ignore any failure
+    }
+  }
+
   private async renderPageInternal(
     pageNum: number,
     side: PageSide,
@@ -136,24 +178,27 @@ export class PdfBookSession {
 
     const baseViewport = page.getViewport({ scale: 1 });
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const effectiveWidth = Math.min(this.targetWidth * Math.min(dpr, 1.5), 1440);
-    const scale = clamp(effectiveWidth / Math.max(baseViewport.width, 1), 0.5, 2.6);
+    // Crisp 2K print-sharp page rendering (up to 2048px width on desktop, 1500px on mobile)
+    const maxCap = window.innerWidth < 760 ? 1500 : 2048;
+    const effectiveWidth = Math.min(this.targetWidth * Math.min(dpr, 1.35), maxCap);
+    const scale = clamp(effectiveWidth / Math.max(baseViewport.width, 1), 0.8, 3.6);
     const viewport = page.getViewport({ scale });
 
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(viewport.width));
     canvas.height = Math.max(1, Math.round(viewport.height));
 
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) {
       page.cleanup();
       return null;
     }
 
-    // Natural warm archival paper base
-    ctx.fillStyle = '#fbf7ee';
+    // Bright luminous archival book paper base for maximum editorial ink contrast
+    ctx.fillStyle = '#faf8f2';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
+    // Render crisp front page content
     await page.render({ canvas, canvasContext: ctx, viewport }).promise;
     page.cleanup();
 
@@ -163,8 +208,17 @@ export class PdfBookSession {
       return null;
     }
 
-    // Subtle organic spine-gutter ambient occlusion shadow for real-book depth
-    const gutterWidth = Math.round(canvas.width * 0.11);
+    // Subtle 2.8% reverse-side paper bleed-through (multiplied gently into the paper)
+    await this.drawReverseBleedThrough(ctx, canvas.width, canvas.height, pageNum);
+
+    if (this.isDisposed) {
+      canvas.width = 0;
+      canvas.height = 0;
+      return null;
+    }
+
+    // Refined exponential spine-gutter shadow tucked strictly along the inner binding crease
+    const gutterWidth = Math.round(canvas.width * 0.095);
     if (side === 'left') {
       const grad = ctx.createLinearGradient(
         canvas.width - gutterWidth,
@@ -172,35 +226,29 @@ export class PdfBookSession {
         canvas.width,
         0
       );
-      grad.addColorStop(0, 'rgba(32, 20, 10, 0)');
-      grad.addColorStop(0.55, 'rgba(32, 20, 10, 0.045)');
-      grad.addColorStop(0.88, 'rgba(28, 17, 8, 0.14)');
-      grad.addColorStop(1, 'rgba(20, 11, 5, 0.28)');
+      grad.addColorStop(0, 'rgba(28, 20, 12, 0)');
+      grad.addColorStop(0.55, 'rgba(28, 20, 12, 0.035)');
+      grad.addColorStop(0.84, 'rgba(22, 15, 8, 0.13)');
+      grad.addColorStop(1, 'rgba(16, 10, 5, 0.30)');
       ctx.fillStyle = grad;
       ctx.fillRect(canvas.width - gutterWidth, 0, gutterWidth, canvas.height);
     } else if (side === 'right') {
       const grad = ctx.createLinearGradient(0, 0, gutterWidth, 0);
-      grad.addColorStop(0, 'rgba(20, 11, 5, 0.28)');
-      grad.addColorStop(0.12, 'rgba(28, 17, 8, 0.14)');
-      grad.addColorStop(0.45, 'rgba(32, 20, 10, 0.045)');
-      grad.addColorStop(1, 'rgba(32, 20, 10, 0)');
+      grad.addColorStop(0, 'rgba(16, 10, 5, 0.30)');
+      grad.addColorStop(0.16, 'rgba(22, 15, 8, 0.13)');
+      grad.addColorStop(0.45, 'rgba(28, 20, 12, 0.035)');
+      grad.addColorStop(1, 'rgba(28, 20, 12, 0)');
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, gutterWidth, canvas.height);
     } else {
-      // Single-page mode: very gentle left-binding shade
-      const singleGutter = Math.round(canvas.width * 0.065);
+      const singleGutter = Math.round(canvas.width * 0.055);
       const grad = ctx.createLinearGradient(0, 0, singleGutter, 0);
-      grad.addColorStop(0, 'rgba(24, 14, 7, 0.18)');
-      grad.addColorStop(0.45, 'rgba(28, 17, 8, 0.04)');
-      grad.addColorStop(1, 'rgba(28, 17, 8, 0)');
+      grad.addColorStop(0, 'rgba(20, 14, 8, 0.16)');
+      grad.addColorStop(0.5, 'rgba(24, 16, 8, 0.03)');
+      grad.addColorStop(1, 'rgba(24, 16, 8, 0)');
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, singleGutter, canvas.height);
     }
-
-    // Subtle outer-edge paper vignette
-    ctx.strokeStyle = 'rgba(72, 54, 34, 0.08)';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(1, 1, canvas.width - 2, canvas.height - 2);
 
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
@@ -219,9 +267,6 @@ export class PdfBookSession {
     return texture;
   }
 
-  /**
-   * Pre-renders neighbor pages cleanly in the background so page flips feel instant.
-   */
   public prefetchPages(pages: Array<{ page: number; side: PageSide }>): void {
     if (this.isDisposed || !this.pdf) return;
     for (const item of pages) {

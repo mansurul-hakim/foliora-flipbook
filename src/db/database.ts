@@ -10,8 +10,8 @@ import type {
 
 export const DEFAULT_PREFERENCES: AppPreferences = {
   theme: 'warm-wooden',
-  lightingMode: 'lamp',
-  paperWarmth: 0.25,
+  lightingMode: 'window',
+  paperWarmth: 0.06,
 };
 
 /**
