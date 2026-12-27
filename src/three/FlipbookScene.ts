@@ -1131,6 +1131,10 @@ export class FlipbookScene {
       this.roomLight,
       this.theme
     );
+    this.updateCameraFraming(
+      Math.max(this.container.clientWidth, 320),
+      Math.max(this.container.clientHeight, 360)
+    );
     this.renderer.shadowMap.needsUpdate = true;
     this.requestRender();
   }
@@ -1157,9 +1161,10 @@ export class FlipbookScene {
     this.paperWarmth = clamp(paperWarmth, 0, 1);
     this.roomLight = clamp(roomLight, 0, 1);
     const isBrightStudio = this.theme === 'bright-paper';
+    const isIvoryStudio = this.theme === 'ivory-studio';
 
-    // Preserve ultra-clean paper luminosity (even brighter & purer in Bright Studio theme)
-    const warmthScale = isBrightStudio ? 0.65 : 1.0;
+    // Preserve authentic paper texture while tuning warmth cleanly across all 3 themes
+    const warmthScale = isBrightStudio ? 0.68 : isIvoryStudio ? 0.92 : 1.0;
     const paperColor = new THREE.Color().setRGB(
       1,
       1 - this.paperWarmth * 0.045 * warmthScale,
@@ -1178,16 +1183,21 @@ export class FlipbookScene {
       this.theme
     );
 
-    // Smoothly scale exposure and live GPU sharpening/contrast with Room Light
+    // Calibrated exposure per theme tier: Warm Wood (cozy dark), Ivory Studio (balanced medium), Bright Studio (crisp bright)
+    const themeExposureBias = isBrightStudio
+      ? 0.08
+      : isIvoryStudio
+        ? 0.02
+        : -0.02;
     this.renderer.toneMappingExposure =
-      0.8 + this.roomLight * 0.42 + (isBrightStudio ? 0.1 : 0);
+      0.8 + this.roomLight * 0.36 + themeExposureBias;
 
     const sharpenVal =
-      0.2 + this.roomLight * 0.48 + (isBrightStudio ? 0.12 : 0);
+      0.28 + this.roomLight * 0.44 + (isBrightStudio ? 0.1 : 0);
     const paperBrightVal =
-      Math.max(0, this.roomLight - 0.48) * 0.16 + (isBrightStudio ? 0.065 : 0);
+      Math.max(0, this.roomLight - 0.42) * 0.18 + (isBrightStudio ? 0.1 : 0);
     const inkDarkenVal =
-      0.18 + this.roomLight * 0.52 + (isBrightStudio ? 0.16 : 0);
+      0.24 + this.roomLight * 0.48 + (isBrightStudio ? 0.14 : 0);
 
     for (const u of this.sharpUniforms) {
       u.uSharpen.value = sharpenVal;
@@ -1200,24 +1210,29 @@ export class FlipbookScene {
   }
 
   /**
-   * Tight, focused full-viewport book framing (~88% of viewport height) so every word is
-   * large, crisp, and immediately comfortable to read without needing manual zoom.
+   * Close, focused full-viewport book framing so normal 1x reading text is large and effortless,
+   * while giving Candlelight mode just enough breathing room on the left for the sculpted 3D candle.
    */
   private updateCameraFraming(width: number, height: number): void {
     const aspect = width / Math.max(height, 1);
     this.camera.aspect = aspect;
 
-    // Close, immersive front-of-screen framing (~93% of viewport height!)
+    const candleMarginW =
+      this.lightingMode === 'candle' && this.layoutMode === 'spread'
+        ? 1.15
+        : 0;
     const targetW =
-      this.layoutMode === 'single' ? this.pageW * 1.04 : this.pageW * 2.08;
-    const targetH = this.pageH * 1.05;
+      this.layoutMode === 'single'
+        ? this.pageW * 1.04
+        : this.pageW * 2.08 + candleMarginW;
+    const targetH = this.pageH * 1.04;
 
     const vFov = THREE.MathUtils.degToRad(this.camera.fov);
     const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect);
 
-    const distH = (targetH * 0.505) / Math.tan(vFov / 2);
-    const distW = (targetW * 0.505) / Math.tan(hFov / 2);
-    this.baseCamZ = clamp(Math.max(distH, distW), 3.2, 9.8);
+    const distH = (targetH * 0.492) / Math.tan(vFov / 2);
+    const distW = (targetW * 0.502) / Math.tan(hFov / 2);
+    this.baseCamZ = clamp(Math.max(distH, distW), 3.15, 9.8);
 
     this.applyCameraTransform();
     this.camera.updateProjectionMatrix();
@@ -1225,8 +1240,18 @@ export class FlipbookScene {
 
   private applyCameraTransform(): void {
     const z = this.baseCamZ / this.zoom;
-    this.camera.position.set(this.panX, this.panY - 0.08 / this.zoom, z);
-    this.camera.lookAt(this.panX, this.panY, 0);
+    const candleShiftX =
+      this.lightingMode === 'candle' &&
+      this.layoutMode === 'spread' &&
+      this.zoom <= 1.05
+        ? -0.2
+        : 0;
+    this.camera.position.set(
+      this.panX + candleShiftX,
+      this.panY - 0.08 / this.zoom,
+      z
+    );
+    this.camera.lookAt(this.panX + candleShiftX, this.panY, 0);
   }
 
   private handlePointerDown = (e: PointerEvent): void => {

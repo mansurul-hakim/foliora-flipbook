@@ -13,14 +13,14 @@ export const AMBIENCE_PRESETS: AmbiencePresetMeta[] = [
   {
     id: 'window',
     label: 'Window Daylight',
-    tagline: 'Bright crisp daylight & soft window sunbeams',
+    tagline: 'Crisp natural morning light & window sunbeams',
     recommendedWarmth: 0.04,
   },
   {
     id: 'lamp',
     label: 'Home Lamp',
-    tagline: 'Warm crisp study desk spotlight',
-    recommendedWarmth: 0.12,
+    tagline: 'Cozy warm golden overhead study spotlight',
+    recommendedWarmth: 0.16,
   },
   {
     id: 'candle',
@@ -68,6 +68,10 @@ function createRadialGlowTexture(
   return tex;
 }
 
+/**
+ * Generates a soft diagonal multi-pane window sunlight gobo texture that makes
+ * Window Daylight unmistakably bright, airy, and directional from the left window.
+ */
 function createWindowSunbeamTexture(): THREE.CanvasTexture {
   const w = 512;
   const h = 512;
@@ -79,26 +83,26 @@ function createWindowSunbeamTexture(): THREE.CanvasTexture {
   if (ctx) {
     ctx.clearRect(0, 0, w, h);
 
-    const sunGrad = ctx.createLinearGradient(0, 0, w * 0.92, h * 0.85);
-    sunGrad.addColorStop(0, 'rgba(255, 250, 232, 0.30)');
-    sunGrad.addColorStop(0.45, 'rgba(255, 246, 222, 0.16)');
-    sunGrad.addColorStop(0.85, 'rgba(255, 242, 210, 0.04)');
-    sunGrad.addColorStop(1, 'rgba(255, 242, 210, 0)');
+    const sunGrad = ctx.createLinearGradient(0, 0, w * 0.96, h * 0.88);
+    sunGrad.addColorStop(0, 'rgba(255, 253, 244, 0.56)');
+    sunGrad.addColorStop(0.42, 'rgba(250, 252, 255, 0.30)');
+    sunGrad.addColorStop(0.82, 'rgba(242, 248, 255, 0.08)');
+    sunGrad.addColorStop(1, 'rgba(242, 248, 255, 0)');
 
     ctx.save();
     ctx.translate(w * 0.45, h * 0.45);
-    ctx.rotate(-0.26);
+    ctx.rotate(-0.28);
     ctx.translate(-w * 0.45, -h * 0.45);
 
     ctx.fillStyle = sunGrad;
     const panes = [
-      [24, 24, 200, 195],
-      [248, 24, 200, 195],
-      [24, 244, 200, 195],
-      [248, 244, 200, 195],
+      [18, 18, 206, 200],
+      [252, 18, 206, 200],
+      [18, 246, 206, 200],
+      [252, 246, 206, 200],
     ];
 
-    ctx.filter = 'blur(16px)';
+    ctx.filter = 'blur(14px)';
     for (const [x, y, pw, ph] of panes) {
       ctx.fillRect(x, y, pw, ph);
     }
@@ -113,8 +117,101 @@ function createWindowSunbeamTexture(): THREE.CanvasTexture {
 }
 
 /**
+ * Generates a soft warm-edge vignette overlay for Home Lamp mode so the study desk
+ * falls naturally into cozy evening shadow outside the focused overhead lamp pool.
+ */
+function createLampDeskVignetteTexture(): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createRadialGradient(
+      size * 0.52,
+      size * 0.48,
+      size * 0.18,
+      size * 0.5,
+      size * 0.5,
+      size * 0.54
+    );
+    grad.addColorStop(0, 'rgba(255, 214, 148, 0.14)');
+    grad.addColorStop(0.42, 'rgba(32, 18, 8, 0.08)');
+    grad.addColorStop(0.76, 'rgba(18, 10, 5, 0.46)');
+    grad.addColorStop(1, 'rgba(10, 5, 2, 0.72)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Generates a vertical translucent subsurface-glow beeswax texture:
+ * warm luminous honey-amber near the hot melted top rim fading naturally into
+ * hand-poured creamy ivory beeswax down the pillar body.
+ */
+function createTranslucentWaxTexture(): THREE.CanvasTexture {
+  const w = 128;
+  const h = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0.0, '#ffcb74');
+    grad.addColorStop(0.18, '#f8d594');
+    grad.addColorStop(0.42, '#f4e3be');
+    grad.addColorStop(0.75, '#ecd9b2');
+    grad.addColorStop(1.0, '#d8c096');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle organic horizontal hand-dipped wax layers
+    for (let y = 0; y < h; y += 6) {
+      ctx.fillStyle =
+        y % 12 === 0
+          ? 'rgba(255, 248, 232, 0.09)'
+          : 'rgba(162, 118, 64, 0.07)';
+      ctx.fillRect(0, y, w, 2);
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Creates a smooth organic teardrop flame geometry via LatheGeometry.
+ */
+function createTeardropFlameGeometry(
+  maxRadius: number,
+  height: number,
+  segments = 20
+): THREE.LatheGeometry {
+  const pts: THREE.Vector2[] = [];
+  const steps = 16;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps; // 0 = bottom base, 1 = pointed tip
+    const y = t * height;
+    // Rounded bulb at bottom tapering smoothly into an organic slender tip
+    const r =
+      maxRadius *
+      Math.pow(Math.sin(Math.pow(t, 0.62) * Math.PI), 0.92) *
+      (1 - t * 0.28);
+    pts.push(new THREE.Vector2(Math.max(0.0005, r), y));
+  }
+  return new THREE.LatheGeometry(pts, segments);
+}
+
+/**
  * Photorealistic Environment & Lighting Rig tuned for razor-sharp paper & ink contrast
- * across all 4 reading environments (Window Daylight, Home Lamp, Candlelight, Dark Room).
+ * across all 4 reading environments (Window Daylight, Home Lamp, Candlelight, Dark Room)
+ * and 3 distinct theme personalities (Warm Wood = Dark, Ivory Studio = Medium, Bright Studio = Bright & Focused).
  */
 export class AmbienceRig {
   private scene: THREE.Scene;
@@ -126,11 +223,14 @@ export class AmbienceRig {
 
   private lampSpot: THREE.SpotLight;
   private lampTarget: THREE.Object3D;
+  private lampVignetteMesh: THREE.Mesh;
+  private lampVignetteMat: THREE.MeshBasicMaterial;
 
   private candleGroup = new THREE.Group();
   private candleLight: THREE.PointLight;
   private flameOuterMesh: THREE.Mesh;
   private flameInnerMesh: THREE.Mesh;
+  private flameBlueMesh: THREE.Mesh;
   private flameHaloSprite: THREE.Sprite;
   private candleDeskGlow: THREE.Mesh;
 
@@ -157,90 +257,215 @@ export class AmbienceRig {
     this.keyLight = keyLight;
     this.fillLight = fillLight;
 
-    // 1. Focused Overhead Study / Night SpotLight
+    // 1. Focused Overhead Warm Study / Night SpotLight
     this.lampTarget = new THREE.Object3D();
     this.lampTarget.position.set(0, 0, 0);
     this.scene.add(this.lampTarget);
 
     this.lampSpot = new THREE.SpotLight(
-      0xffe9c8,
-      1.85,
+      0xffd598,
+      2.1,
       18,
-      Math.PI / 2.8,
-      0.88,
+      Math.PI / 3.6,
+      0.8,
       0.95
     );
-    this.lampSpot.position.set(0.25, 1.35, 5.4);
+    this.lampSpot.position.set(1.35, 1.95, 4.9);
     this.lampSpot.target = this.lampTarget;
     this.lampSpot.castShadow = false;
     this.scene.add(this.lampSpot);
 
-    // 2. Sculpted 3D Beeswax Candle & Brass Dish + Animated Flickering Flame
+    // Soft cozy desk vignette overlay for Home Lamp mode (makes overhead pool unmistakably warm & intimate)
+    const lampVigTex = createLampDeskVignetteTexture();
+    const lampVigGeo = new THREE.PlaneGeometry(16, 12);
+    this.lampVignetteMat = new THREE.MeshBasicMaterial({
+      map: lampVigTex,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+    });
+    this.lampVignetteMesh = new THREE.Mesh(lampVigGeo, this.lampVignetteMat);
+    this.lampVignetteMesh.position.set(0, 0, -0.39);
+    this.lampVignetteMesh.visible = false;
+    this.scene.add(this.lampVignetteMesh);
+
+    // 2. Handcrafted Realistic 3D Beeswax Candle & Antique Brass Chamberstick Saucer
     const brassMat = new THREE.MeshStandardMaterial({
-      color: 0xc29348,
-      roughness: 0.32,
-      metalness: 0.76,
+      color: 0xc59746,
+      roughness: 0.28,
+      metalness: 0.84,
     });
+    const darkBrassMat = new THREE.MeshStandardMaterial({
+      color: 0x8e672b,
+      roughness: 0.36,
+      metalness: 0.8,
+    });
+
+    const waxTex = createTranslucentWaxTexture();
     const waxMat = new THREE.MeshStandardMaterial({
-      color: 0xf6e6c8,
-      roughness: 0.72,
+      map: waxTex,
+      color: 0xffffff,
+      roughness: 0.56,
       metalness: 0.02,
-      emissive: 0x6b380c,
-      emissiveIntensity: 0.32,
+      emissive: 0x8c4a12,
+      emissiveIntensity: 0.34,
     });
-    const wickMat = new THREE.MeshBasicMaterial({ color: 0x1e130c });
+    const meltedPoolMat = new THREE.MeshStandardMaterial({
+      color: 0xffd78e,
+      roughness: 0.14,
+      metalness: 0.05,
+      emissive: 0xc96c18,
+      emissiveIntensity: 0.52,
+    });
+    const dripMat = new THREE.MeshStandardMaterial({
+      color: 0xf6e2bc,
+      roughness: 0.42,
+      metalness: 0.02,
+      emissive: 0x6e3a0c,
+      emissiveIntensity: 0.24,
+    });
+    const wickMat = new THREE.MeshStandardMaterial({
+      color: 0x1a120d,
+      roughness: 0.95,
+    });
+    const emberMat = new THREE.MeshBasicMaterial({ color: 0xff5a18 });
 
-    const dishGeo = new THREE.CylinderGeometry(0.26, 0.2, 0.052, 24);
-    const pillarGeo = new THREE.CylinderGeometry(0.145, 0.155, 0.54, 22);
-    const topCupGeo = new THREE.CylinderGeometry(0.125, 0.14, 0.04, 20);
-    const wickGeo = new THREE.CylinderGeometry(0.01, 0.013, 0.072, 8);
+    // Sculpted stepped antique brass chamberstick saucer (LatheGeometry around Y, rotated onto desk)
+    const saucerPts = [
+      new THREE.Vector2(0.0, 0.0),
+      new THREE.Vector2(0.24, 0.0),
+      new THREE.Vector2(0.25, 0.02),
+      new THREE.Vector2(0.28, 0.048),
+      new THREE.Vector2(0.31, 0.078),
+      new THREE.Vector2(0.30, 0.092),
+      new THREE.Vector2(0.282, 0.088),
+      new THREE.Vector2(0.245, 0.042),
+      new THREE.Vector2(0.185, 0.036),
+      new THREE.Vector2(0.17, 0.072),
+      new THREE.Vector2(0.155, 0.074),
+      new THREE.Vector2(0.145, 0.034),
+      new THREE.Vector2(0.0, 0.032),
+    ];
+    const saucerGeo = new THREE.LatheGeometry(saucerPts, 32);
+    const saucerMesh = new THREE.Mesh(saucerGeo, brassMat);
+    saucerMesh.rotation.x = Math.PI / 2;
+    saucerMesh.castShadow = true;
+    saucerMesh.receiveShadow = true;
 
-    const dishMesh = new THREE.Mesh(dishGeo, brassMat);
-    dishMesh.rotation.x = Math.PI / 2;
-    dishMesh.position.z = 0.026;
+    // Classic curved brass finger-ring handle attached to the saucer rim
+    const handleGeo = new THREE.TorusGeometry(0.078, 0.014, 12, 24);
+    const handleMesh = new THREE.Mesh(handleGeo, darkBrassMat);
+    handleMesh.position.set(-0.33, 0.0, 0.056);
+    handleMesh.rotation.y = Math.PI / 2;
+    handleMesh.rotation.x = 0.22;
 
+    // Hand-poured beeswax pillar with softly melted rounded rim & concave crater top
+    const pillarPts = [
+      new THREE.Vector2(0.0, 0.035),
+      new THREE.Vector2(0.148, 0.035),
+      new THREE.Vector2(0.146, 0.2),
+      new THREE.Vector2(0.141, 0.4),
+      new THREE.Vector2(0.136, 0.56),
+      new THREE.Vector2(0.128, 0.61),
+      new THREE.Vector2(0.112, 0.625),
+      new THREE.Vector2(0.095, 0.61),
+      new THREE.Vector2(0.075, 0.578),
+      new THREE.Vector2(0.0, 0.568),
+    ];
+    const pillarGeo = new THREE.LatheGeometry(pillarPts, 30);
     const pillarMesh = new THREE.Mesh(pillarGeo, waxMat);
     pillarMesh.rotation.x = Math.PI / 2;
-    pillarMesh.position.z = 0.3;
     pillarMesh.castShadow = true;
+    pillarMesh.receiveShadow = true;
 
-    const topCupMesh = new THREE.Mesh(topCupGeo, waxMat);
-    topCupMesh.rotation.x = Math.PI / 2;
-    topCupMesh.position.z = 0.56;
+    // Glossy pool of glowing liquid wax resting inside the top crater
+    const waxPoolGeo = new THREE.CircleGeometry(0.095, 22);
+    const waxPoolMesh = new THREE.Mesh(waxPoolGeo, meltedPoolMat);
+    waxPoolMesh.position.z = 0.585;
 
+    // Organic melted wax drips clinging naturally down the sides of the beeswax pillar
+    const dripDefs = [
+      { angle: 0.35, len: 0.22, rad: 0.015 },
+      { angle: 1.15, len: 0.14, rad: 0.012 },
+      { angle: 2.05, len: 0.27, rad: 0.016 },
+      { angle: 3.15, len: 0.16, rad: 0.013 },
+      { angle: 4.4, len: 0.2, rad: 0.014 },
+      { angle: 5.5, len: 0.11, rad: 0.011 },
+    ];
+    const dripStemGeo = new THREE.CylinderGeometry(0.8, 1.0, 1.0, 10);
+    const dripDropGeo = new THREE.SphereGeometry(1.0, 12, 10);
+    const dripGroup = new THREE.Group();
+    for (const d of dripDefs) {
+      const r = 0.138;
+      const x = Math.cos(d.angle) * r;
+      const y = Math.sin(d.angle) * r;
+      const topZ = 0.595;
+
+      const stem = new THREE.Mesh(dripStemGeo, dripMat);
+      stem.scale.set(d.rad, d.len, d.rad);
+      stem.rotation.x = Math.PI / 2;
+      stem.position.set(x, y, topZ - d.len / 2);
+      dripGroup.add(stem);
+
+      const bead = new THREE.Mesh(dripDropGeo, dripMat);
+      bead.scale.set(d.rad * 1.18, d.rad * 1.18, d.rad * 1.45);
+      bead.position.set(x, y, topZ - d.len);
+      dripGroup.add(bead);
+    }
+
+    // Slightly curved braided charred wick + tiny glowing ember tip
+    const wickCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, 0.578),
+      new THREE.Vector3(0.004, 0.002, 0.625),
+      new THREE.Vector3(0.014, 0.005, 0.662),
+    ]);
+    const wickGeo = new THREE.TubeGeometry(wickCurve, 10, 0.0085, 8, false);
     const wickMesh = new THREE.Mesh(wickGeo, wickMat);
-    wickMesh.rotation.x = Math.PI / 2;
-    wickMesh.position.z = 0.605;
 
-    const flameOuterGeo = new THREE.ConeGeometry(0.064, 0.21, 16);
-    flameOuterGeo.translate(0, 0.088, 0);
+    const emberGeo = new THREE.SphereGeometry(0.011, 10, 8);
+    const emberMesh = new THREE.Mesh(emberGeo, emberMat);
+    emberMesh.position.set(0.014, 0.005, 0.664);
+
+    // Multi-layered realistic teardrop flame (Blue combustion cup + Incandescent core + Luminous amber outer tongue)
+    const flameOuterGeo = createTeardropFlameGeometry(0.062, 0.27, 20);
     const flameOuterMat = new THREE.MeshBasicMaterial({
-      color: 0xffa030,
+      color: 0xff8c1a,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.9,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     this.flameOuterMesh = new THREE.Mesh(flameOuterGeo, flameOuterMat);
-    this.flameOuterMesh.rotation.x = Math.PI / 2;
-    this.flameOuterMesh.position.z = 0.63;
+    this.flameOuterMesh.rotation.x = Math.PI / 2 - 0.36;
+    this.flameOuterMesh.position.set(0.012, 0.018, 0.65);
 
-    const flameInnerGeo = new THREE.ConeGeometry(0.034, 0.125, 12);
-    flameInnerGeo.translate(0, 0.052, 0);
+    const flameInnerGeo = createTeardropFlameGeometry(0.032, 0.16, 16);
     const flameInnerMat = new THREE.MeshBasicMaterial({
-      color: 0xfff6d2,
+      color: 0xfff6d4,
       transparent: true,
       opacity: 0.96,
       depthWrite: false,
     });
     this.flameInnerMesh = new THREE.Mesh(flameInnerGeo, flameInnerMat);
-    this.flameInnerMesh.rotation.x = Math.PI / 2;
-    this.flameInnerMesh.position.z = 0.638;
+    this.flameInnerMesh.rotation.x = Math.PI / 2 - 0.36;
+    this.flameInnerMesh.position.set(0.012, 0.016, 0.662);
+
+    const flameBlueGeo = createTeardropFlameGeometry(0.03, 0.058, 14);
+    const flameBlueMat = new THREE.MeshBasicMaterial({
+      color: 0x3b8bff,
+      transparent: true,
+      opacity: 0.62,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.flameBlueMesh = new THREE.Mesh(flameBlueGeo, flameBlueMat);
+    this.flameBlueMesh.rotation.x = Math.PI / 2 - 0.34;
+    this.flameBlueMesh.position.set(0.012, 0.008, 0.644);
 
     const haloTex = createRadialGlowTexture(
-      'rgba(255, 242, 196, 0.85)',
-      'rgba(255, 170, 62, 0.38)',
-      'rgba(235, 108, 28, 0.10)'
+      'rgba(255, 232, 174, 0.52)',
+      'rgba(255, 158, 48, 0.30)',
+      'rgba(235, 98, 22, 0.08)'
     );
     const haloMat = new THREE.SpriteMaterial({
       map: haloTex,
@@ -249,15 +474,15 @@ export class AmbienceRig {
       depthWrite: false,
     });
     this.flameHaloSprite = new THREE.Sprite(haloMat);
-    this.flameHaloSprite.position.set(0, 0, 0.74);
-    this.flameHaloSprite.scale.set(1.08, 1.08, 1);
+    this.flameHaloSprite.position.set(0.012, 0.03, 0.77);
+    this.flameHaloSprite.scale.set(1.12, 1.12, 1);
 
     const poolTex = createRadialGlowTexture(
-      'rgba(255, 190, 96, 0.52)',
-      'rgba(235, 130, 42, 0.20)',
-      'rgba(170, 75, 20, 0.04)'
+      'rgba(255, 188, 92, 0.54)',
+      'rgba(235, 126, 38, 0.22)',
+      'rgba(170, 72, 18, 0.04)'
     );
-    const poolGeo = new THREE.PlaneGeometry(3.0, 3.0);
+    const poolGeo = new THREE.PlaneGeometry(3.2, 3.2);
     const poolMat = new THREE.MeshBasicMaterial({
       map: poolTex,
       transparent: true,
@@ -272,10 +497,14 @@ export class AmbienceRig {
     this.candleLight.castShadow = false;
 
     this.candleGroup.add(
-      dishMesh,
+      saucerMesh,
+      handleMesh,
       pillarMesh,
-      topCupMesh,
+      waxPoolMesh,
+      dripGroup,
       wickMesh,
+      emberMesh,
+      this.flameBlueMesh,
       this.flameOuterMesh,
       this.flameInnerMesh,
       this.flameHaloSprite,
@@ -287,31 +516,45 @@ export class AmbienceRig {
 
     // 3. Diagonal Window Sunlight Beam Gobo Plane
     const beamTex = createWindowSunbeamTexture();
-    const beamGeo = new THREE.PlaneGeometry(11.5, 8.2);
+    const beamGeo = new THREE.PlaneGeometry(12.2, 8.8);
     this.windowBeamMat = new THREE.MeshBasicMaterial({
       map: beamTex,
       transparent: true,
-      opacity: 0.65,
+      opacity: 0.78,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     this.windowBeamMesh = new THREE.Mesh(beamGeo, this.windowBeamMat);
-    this.windowBeamMesh.position.set(-1.4, 0.4, -0.3);
+    this.windowBeamMesh.position.set(-1.7, 0.45, -0.34);
     this.windowBeamMesh.visible = false;
     this.scene.add(this.windowBeamMesh);
 
     this.disposables.push(
+      lampVigTex,
+      lampVigGeo,
+      this.lampVignetteMat,
       brassMat,
+      darkBrassMat,
+      waxTex,
       waxMat,
+      meltedPoolMat,
+      dripMat,
       wickMat,
-      dishGeo,
+      emberMat,
+      saucerGeo,
+      handleGeo,
       pillarGeo,
-      topCupGeo,
+      waxPoolGeo,
+      dripStemGeo,
+      dripDropGeo,
       wickGeo,
+      emberGeo,
       flameOuterGeo,
       flameOuterMat,
       flameInnerGeo,
       flameInnerMat,
+      flameBlueGeo,
+      flameBlueMat,
       haloTex,
       haloMat,
       poolTex,
@@ -334,50 +577,71 @@ export class AmbienceRig {
     this.roomLight = roomLight;
     this.theme = theme;
 
+    // Keep sculpted candle resting flush on the desk and cleanly framed beside the open book
     if (layoutMode === 'single') {
-      this.candleGroup.position.set(-pageW * 0.62, 1.2, -0.34);
-      this.candleGroup.scale.setScalar(0.8);
+      this.candleGroup.position.set(-pageW * 0.56, 1.05, -0.41);
+      this.candleGroup.scale.setScalar(0.84);
     } else {
-      this.candleGroup.position.set(-pageW - 0.52, 0.88, -0.34);
-      this.candleGroup.scale.setScalar(0.95);
+      this.candleGroup.position.set(-pageW - 0.44, 0.42, -0.41);
+      this.candleGroup.scale.setScalar(0.96);
     }
 
-    const isBrightStudio = theme === 'bright-paper';
-    // roomLight=0 -> soft low light (0.45x), standard 0.72 -> balanced (~1.06x), 1.0 -> vivid bright (1.30x)
-    const lightScale = 0.45 + roomLight * 0.85;
-    const studioBoost = isBrightStudio ? 1.18 : 1.0;
+    const lightScale = 0.46 + roomLight * 0.84;
 
     this.candleGroup.visible = mode === 'candle';
     this.windowBeamMesh.visible = mode === 'window';
+    this.lampVignetteMesh.visible = mode === 'lamp';
 
     if (mode === 'window') {
-      this.scene.background = new THREE.Color(
-        isBrightStudio ? 0xf6f8fb : 0xe9e5dc
-      );
-      this.scene.environmentIntensity = 0.24 * lightScale * studioBoost;
+      // WINDOW DAYLIGHT: Crisp cool-white directional morning sun from the left window!
+      // Distinct per theme (Dark Mahogany Study / Medium Warm Sandstone / Crisp Cool Slate-Mist)
+      // — desk is ALWAYS softly darker than the open book so 100% focus stays on the pages!
+      if (theme === 'warm-wooden') {
+        this.scene.background = new THREE.Color(0x2e1f15);
+        this.deskMat.map = this.deskWoodTex;
+        this.deskMat.color.setHex(0x6e4e36);
+        this.deskMat.roughness = 0.8;
+        this.ambientLight.groundColor.setHex(0x463020);
+        this.windowBeamMat.opacity = 0.52;
+      } else if (theme === 'ivory-studio') {
+        this.scene.background = new THREE.Color(0xc4b8a5);
+        this.deskMat.map = null;
+        this.deskMat.color.setHex(0xb7aa95);
+        this.deskMat.roughness = 0.94;
+        this.ambientLight.groundColor.setHex(0xa89b87);
+        this.windowBeamMat.opacity = 0.72;
+      } else {
+        // 'bright-paper' — Soft cool slate-mist desk (darker than luminous bright pages so book owns focus!)
+        this.scene.background = new THREE.Color(0xc8d2de);
+        this.deskMat.map = null;
+        this.deskMat.color.setHex(0xbfc9d6);
+        this.deskMat.roughness = 0.92;
+        this.ambientLight.groundColor.setHex(0xb4c0ce);
+        this.windowBeamMat.opacity = 0.84;
+      }
+      this.deskMat.needsUpdate = true;
 
-      this.ambientLight.color.setHex(0xffffff);
-      this.ambientLight.groundColor.setHex(
-        isBrightStudio ? 0xe5e9f0 : 0xc8c0b2
-      );
-      this.ambientLight.intensity = 0.46 * lightScale * studioBoost;
+      const themeBoost =
+        theme === 'bright-paper' ? 1.15 : theme === 'ivory-studio' ? 1.03 : 0.96;
 
-      this.keyLight.color.setHex(isBrightStudio ? 0xffffff : 0xfffbf2);
-      this.keyLight.position.set(-4.6, 3.2, 5.1);
-      this.keyLight.intensity = 1.1 * lightScale * studioBoost;
+      this.scene.environmentIntensity = 0.25 * lightScale * themeBoost;
 
-      this.fillLight.color.setHex(isBrightStudio ? 0xf4f8ff : 0xebf2fc);
-      this.fillLight.position.set(4.8, -1.0, 4.4);
-      this.fillLight.intensity = (isBrightStudio ? 0.34 : 0.24) * lightScale;
+      this.ambientLight.color.setHex(0xf4f9ff);
+      this.ambientLight.intensity = 0.5 * lightScale * themeBoost;
+
+      // Crisp morning daylight key from far left window
+      this.keyLight.color.setHex(0xfafcff);
+      this.keyLight.position.set(-5.8, 3.6, 4.7);
+      this.keyLight.intensity = 1.18 * lightScale * themeBoost;
+
+      // Cool natural sky bounce fill from opposite side
+      this.fillLight.color.setHex(0xd8e8ff);
+      this.fillLight.position.set(5.2, -0.8, 4.4);
+      this.fillLight.intensity = 0.34 * lightScale;
 
       this.lampSpot.visible = false;
-
-      // Clean porcelain / warm alabaster matte gallery tabletop
-      this.deskMat.map = null;
-      this.deskMat.color.setHex(isBrightStudio ? 0xf0f3f7 : 0xe2ded5);
-      this.deskMat.roughness = 0.94;
-      this.deskMat.needsUpdate = true;
     } else if (mode === 'candle') {
+      // CANDLELIGHT: Exact beloved warm flickering candlelight ambience
       this.scene.background = new THREE.Color(0x130b06);
       this.scene.environmentIntensity = 0.16 * lightScale;
 
@@ -390,6 +654,7 @@ export class AmbienceRig {
       this.keyLight.intensity = 0.82 * lightScale;
 
       this.fillLight.color.setHex(0xb88656);
+      this.fillLight.position.set(4.4, -1.2, 4.6);
       this.fillLight.intensity = 0.2 * lightScale;
 
       this.lampSpot.visible = true;
@@ -403,18 +668,20 @@ export class AmbienceRig {
       this.deskMat.roughness = 0.82;
       this.deskMat.needsUpdate = true;
     } else if (mode === 'dark') {
-      this.scene.background = new THREE.Color(0x0b0a0a);
+      // DARK ROOM: Calm low-glare midnight reading focus
+      this.scene.background = new THREE.Color(0x0b0a0c);
       this.scene.environmentIntensity = 0.14 * lightScale;
 
-      this.ambientLight.color.setHex(0xeae3d8);
-      this.ambientLight.groundColor.setHex(0x0b0a0a);
-      this.ambientLight.intensity = 0.26 * lightScale;
+      this.ambientLight.color.setHex(0xe8e2d8);
+      this.ambientLight.groundColor.setHex(0x0b0a0c);
+      this.ambientLight.intensity = 0.25 * lightScale;
 
       this.keyLight.color.setHex(0xf4eee4);
       this.keyLight.position.set(0.4, 2.4, 6.2);
       this.keyLight.intensity = 0.72 * lightScale;
 
       this.fillLight.color.setHex(0x8894a4);
+      this.fillLight.position.set(4.2, -1.2, 4.6);
       this.fillLight.intensity = 0.16 * lightScale;
 
       this.lampSpot.visible = true;
@@ -424,45 +691,63 @@ export class AmbienceRig {
       this.lampSpot.angle = Math.PI / 3.0;
 
       this.deskMat.map = this.deskWoodTex;
-      this.deskMat.color.setHex(0x3a322d);
+      this.deskMat.color.setHex(0x362f2b);
       this.deskMat.roughness = 0.86;
       this.deskMat.needsUpdate = true;
     } else {
-      // 'lamp' — Home Study Lamp (or crisp luminous daylight desk when Bright Studio theme is active)
-      this.scene.background = new THREE.Color(
-        isBrightStudio ? 0xf3f5f8 : 0x21160f
-      );
-      this.scene.environmentIntensity = 0.24 * lightScale * studioBoost;
-
-      this.ambientLight.color.setHex(isBrightStudio ? 0xffffff : 0xfff4e4);
-      this.ambientLight.groundColor.setHex(
-        isBrightStudio ? 0xe4e8ef : 0x2a1b12
-      );
-      this.ambientLight.intensity = 0.44 * lightScale * studioBoost;
-
-      this.keyLight.color.setHex(isBrightStudio ? 0xffffff : 0xfff1d8);
-      this.keyLight.position.set(1.6, 3.4, 6.4);
-      this.keyLight.intensity = 0.86 * lightScale * studioBoost;
-
-      this.fillLight.color.setHex(isBrightStudio ? 0xf2f7ff : 0xe6dfd4);
-      this.fillLight.intensity = (isBrightStudio ? 0.34 : 0.22) * lightScale;
-
-      this.lampSpot.visible = true;
-      this.lampSpot.color.setHex(isBrightStudio ? 0xfffdf8 : 0xffe6be);
-      this.lampSpot.position.set(0.25, 1.25, 5.2);
-      this.lampSpot.intensity = 0.78 * lightScale * studioBoost;
-      this.lampSpot.angle = Math.PI / 2.6;
-
-      if (isBrightStudio) {
-        this.deskMat.map = null;
-        this.deskMat.color.setHex(0xedf0f5);
-        this.deskMat.roughness = 0.92;
-      } else {
+      // HOME LAMP: Unmistakably cozy warm tungsten desk spotlight from upper-right + shadowed outer desk!
+      // Distinct per theme (Deep Mahogany Desk / Medium Warm Linen Desk / Soft Cool Slate Study Desk)
+      if (theme === 'warm-wooden') {
+        this.scene.background = new THREE.Color(0x160e09);
         this.deskMat.map = this.deskWoodTex;
-        this.deskMat.color.setHex(0xa88f78);
-        this.deskMat.roughness = 0.82;
+        this.deskMat.color.setHex(0x5c3c26);
+        this.deskMat.roughness = 0.78;
+        this.ambientLight.groundColor.setHex(0x1c1008);
+        this.lampVignetteMat.opacity = 0.92;
+      } else if (theme === 'ivory-studio') {
+        this.scene.background = new THREE.Color(0x635547);
+        this.deskMat.map = null;
+        this.deskMat.color.setHex(0x9b8b76);
+        this.deskMat.roughness = 0.92;
+        this.ambientLight.groundColor.setHex(0x4b3f33);
+        this.lampVignetteMat.opacity = 0.78;
+      } else {
+        // 'bright-paper' — Crisp focused evening desk study (softer cool-slate desk + warm golden lamp pool on bright book!)
+        this.scene.background = new THREE.Color(0x85909f);
+        this.deskMat.map = null;
+        this.deskMat.color.setHex(0x9ea8b6);
+        this.deskMat.roughness = 0.9;
+        this.ambientLight.groundColor.setHex(0x6a7482);
+        this.lampVignetteMat.opacity = 0.68;
       }
       this.deskMat.needsUpdate = true;
+
+      const themeBoost =
+        theme === 'bright-paper' ? 1.12 : theme === 'ivory-studio' ? 1.02 : 0.98;
+
+      this.scene.environmentIntensity = 0.16 * lightScale * themeBoost;
+
+      // Low warm ambient so the focused desk lamp cone stands out dramatically
+      this.ambientLight.color.setHex(0xffe0b2);
+      this.ambientLight.intensity = 0.28 * lightScale * themeBoost;
+
+      // Warm tungsten key from upper-right (opposite direction to Window Daylight!)
+      this.keyLight.color.setHex(0xffd79a);
+      this.keyLight.position.set(3.4, 3.8, 5.2);
+      this.keyLight.intensity = 0.72 * lightScale * themeBoost;
+
+      // Subtle warm amber fill
+      this.fillLight.color.setHex(0xd4a974);
+      this.fillLight.position.set(-4.2, -1.6, 4.2);
+      this.fillLight.intensity = 0.14 * lightScale;
+
+      // Focused golden tungsten study lamp spotlight pooling right onto the open pages
+      this.lampSpot.visible = true;
+      this.lampSpot.color.setHex(0xffd288);
+      this.lampSpot.position.set(1.25, 1.85, 4.65);
+      this.lampSpot.intensity = 2.15 * lightScale * themeBoost;
+      this.lampSpot.angle = Math.PI / 3.5;
+      this.lampSpot.penumbra = 0.76;
     }
   }
 
@@ -487,20 +772,26 @@ export class AmbienceRig {
       this.candleLight.position.y = -0.06 + f1 * 0.022;
 
       this.flameOuterMesh.scale.set(
-        1 + f2 * 0.065,
-        1 + flicker * 0.13,
-        1 + f2 * 0.065
+        1 + f2 * 0.06,
+        1 + flicker * 0.14,
+        1 + f2 * 0.06
       );
-      this.flameOuterMesh.rotation.z = f3 * 0.1;
+      this.flameOuterMesh.rotation.z = f3 * 0.095;
 
       this.flameInnerMesh.scale.set(
-        1 + f1 * 0.045,
-        1 + flicker * 0.085,
-        1 + f1 * 0.045
+        1 + f1 * 0.042,
+        1 + flicker * 0.09,
+        1 + f1 * 0.042
       );
-      this.flameInnerMesh.rotation.z = f3 * 0.065;
+      this.flameInnerMesh.rotation.z = f3 * 0.06;
 
-      const haloScale = 1.08 + flicker * 0.1;
+      this.flameBlueMesh.scale.set(
+        1 + f2 * 0.03,
+        1 + f1 * 0.05,
+        1 + f2 * 0.03
+      );
+
+      const haloScale = 1.16 + flicker * 0.11;
       this.flameHaloSprite.scale.set(haloScale, haloScale, 1);
 
       this.keyLight.intensity = (0.88 + flicker * 0.06) * lightScale;
@@ -514,6 +805,7 @@ export class AmbienceRig {
   public dispose(): void {
     this.scene.remove(this.lampTarget);
     this.scene.remove(this.lampSpot);
+    this.scene.remove(this.lampVignetteMesh);
     this.scene.remove(this.candleGroup);
     this.scene.remove(this.windowBeamMesh);
     for (const item of this.disposables) {

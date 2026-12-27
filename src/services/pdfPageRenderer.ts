@@ -46,75 +46,97 @@ function getRealBookPaperCanvas(): HTMLCanvasElement {
 
   const rand = seededRand(20260417);
 
-  // 1. Warm uncoated book-stock base
-  ctx.fillStyle = '#f6f2e9';
+  // 1. Authentic uncoated archival cotton-rag book stock base
+  ctx.fillStyle = '#f5f1e7';
   ctx.fillRect(0, 0, w, h);
 
-  // 2. Soft low-frequency organic cotton-pulp mottling (gives real-paper life!)
-  for (let i = 0; i < 65; i++) {
+  // 2. Soft balanced cotton-pulp mottling (subtle natural paper life without cloudy patches)
+  for (let i = 0; i < 72; i++) {
     const cx = rand() * w;
     const cy = rand() * h;
-    const r = 90 + rand() * 210;
+    const r = 85 + rand() * 200;
     const warm = rand() > 0.45;
     const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, r);
     grad.addColorStop(
       0,
-      warm ? 'rgba(196, 178, 146, 0.048)' : 'rgba(255, 253, 248, 0.065)'
+      warm ? 'rgba(182, 162, 130, 0.042)' : 'rgba(255, 253, 248, 0.055)'
     );
     grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = grad;
     ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
   }
 
-  // 3. Subtle laid book-paper fine horizontal grain
-  for (let y = 0; y < h; y += 3) {
-    const alpha = 0.014 + rand() * 0.018;
+  // 3. Laid archival book-paper ribs (fine horizontal laid lines + delicate vertical chain lines)
+  for (let y = 0; y < h; y += 4) {
+    const alpha = 0.026 + rand() * 0.024;
     ctx.fillStyle =
-      y % 6 === 0
-        ? `rgba(145, 126, 98, ${alpha.toFixed(3)})`
-        : `rgba(255, 254, 250, ${(alpha * 1.1).toFixed(3)})`;
-    ctx.fillRect(0, y, w, 1);
+      y % 8 === 0
+        ? `rgba(132, 112, 84, ${alpha.toFixed(3)})`
+        : `rgba(255, 254, 250, ${(alpha * 1.05).toFixed(3)})`;
+    ctx.fillRect(0, y, w, 1.5);
+  }
+  for (let x = 24; x < w; x += 36) {
+    ctx.fillStyle = 'rgba(136, 116, 88, 0.022)';
+    ctx.fillRect(x, 0, 1, h);
   }
 
-  // 4. Fine pixel-level uncoated paper grain & delicate natural cellulose fibers
+  // 4. Clustered 2x2 uncoated paper tooth/grain (stays tactile and visible even at 1x view!)
   const img = ctx.getImageData(0, 0, w, h);
   const d = img.data;
-  for (let i = 0; i < d.length; i += 4) {
-    const grain = (rand() - 0.5) * 8.5;
-    d[i] = clamp(Math.round(d[i] + grain), 0, 255);
-    d[i + 1] = clamp(Math.round(d[i + 1] + grain * 0.96), 0, 255);
-    d[i + 2] = clamp(Math.round(d[i + 2] + grain * 0.9), 0, 255);
+  for (let y = 0; y < h; y += 2) {
+    for (let x = 0; x < w; x += 2) {
+      const clusterGrain = (rand() - 0.5) * 14.5;
+      for (let dy = 0; dy < 2 && y + dy < h; dy++) {
+        for (let dx = 0; dx < 2 && x + dx < w; dx++) {
+          const idx = ((y + dy) * w + (x + dx)) * 4;
+          const micro = clusterGrain + (rand() - 0.5) * 4.2;
+          d[idx] = clamp(Math.round(d[idx] + micro), 0, 255);
+          d[idx + 1] = clamp(Math.round(d[idx + 1] + micro * 0.96), 0, 255);
+          d[idx + 2] = clamp(Math.round(d[idx + 2] + micro * 0.88), 0, 255);
+        }
+      }
+    }
   }
   ctx.putImageData(img, 0, 0);
 
-  // Tiny organic hair-thin cellulose fibers scattered naturally across the sheet
-  ctx.lineWidth = 0.7;
-  for (let i = 0; i < 360; i++) {
+  // 5. Delicate organic cotton/linen cellulose micro-fibers & archival flecks
+  ctx.lineWidth = 0.85;
+  for (let i = 0; i < 560; i++) {
     const x = rand() * w;
     const y = rand() * h;
-    const len = 3 + rand() * 9;
+    const len = 4 + rand() * 11;
     const ang = rand() * Math.PI * 2;
     ctx.strokeStyle =
       rand() > 0.35
-        ? 'rgba(138, 118, 90, 0.095)'
-        : 'rgba(110, 92, 68, 0.13)';
+        ? 'rgba(128, 108, 80, 0.14)'
+        : 'rgba(98, 80, 56, 0.18)';
     ctx.beginPath();
     ctx.moveTo(x, y);
     ctx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
     ctx.stroke();
   }
 
-  // Subtle warm natural age-patina around outer margins
+  for (let i = 0; i < 140; i++) {
+    const x = rand() * w;
+    const y = rand() * h;
+    const r = 0.65 + rand() * 1.15;
+    ctx.fillStyle = 'rgba(116, 96, 70, 0.19)';
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 6. Gentle warm archival edge patina around outer page margins
   const edgeGrad = ctx.createRadialGradient(
     w * 0.5,
     h * 0.5,
-    w * 0.32,
+    w * 0.3,
     w * 0.5,
     h * 0.5,
-    w * 0.84
+    w * 0.82
   );
   edgeGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
-  edgeGrad.addColorStop(1, 'rgba(164, 140, 104, 0.085)');
+  edgeGrad.addColorStop(1, 'rgba(154, 128, 92, 0.125)');
   ctx.fillStyle = edgeGrad;
   ctx.fillRect(0, 0, w, h);
 
@@ -156,13 +178,13 @@ function enhancePrintInkContrast(
       if (maxC - minC > 28) continue;
 
       const norm = maxC / 255;
-      // Rich letterpress gamma curve makes thin serif & small body text pop crisply!
-      const darkened = Math.pow(norm, 1.72);
+      // Rich letterpress gamma curve keeps thin serif & Bengali font stems dark and crisp at 1x
+      const darkened = Math.pow(norm, 1.88);
       const scale = norm > 0.001 ? darkened / norm : 0;
 
-      data[i] = Math.max(8, Math.round(r * scale));
-      data[i + 1] = Math.max(7, Math.round(g * scale));
-      data[i + 2] = Math.max(6, Math.round(b * scale));
+      data[i] = Math.max(6, Math.round(r * scale));
+      data[i + 1] = Math.max(5, Math.round(g * scale));
+      data[i + 2] = Math.max(4, Math.round(b * scale));
     }
 
     ctx.putImageData(img, 0, 0);

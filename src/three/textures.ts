@@ -22,59 +22,60 @@ export interface ShelfTheme3DPalette {
 
 export const SHELF_THEME_PALETTES: Record<ShelfTheme, ShelfTheme3DPalette> = {
   'warm-wooden': {
-    background: 0x2c1b11,
-    woodBase: '#8c5a34',
-    woodGrain: '#5d371c',
-    woodHighlight: '#b88051',
-    backPanelBase: '#573723',
-    backPanelGrain: '#3b2315',
-    ambientColor: 0xfff4e4,
-    ambientIntensity: 0.88,
-    envIntensity: 0.78,
-    keyLightColor: 0xffe8c4,
+    // Dark Cozy Classic Heirloom Mahogany Library
+    background: 0x1d110a,
+    woodBase: '#784928',
+    woodGrain: '#492914',
+    woodHighlight: '#a56d40',
+    backPanelBase: '#422818',
+    backPanelGrain: '#28170d',
+    ambientColor: 0xffefd8,
+    ambientIntensity: 0.78,
+    envIntensity: 0.68,
+    keyLightColor: 0xffdfa8,
     keyLightIntensity: 2.35,
-    fillLightColor: 0xf2d9b8,
-    fillLightIntensity: 0.88,
-    rimLightColor: 0xffd79c,
-    rimLightIntensity: 0.65,
-    woodRoughness: 0.52,
+    fillLightColor: 0xdfb98a,
+    fillLightIntensity: 0.72,
+    rimLightColor: 0xffcc7e,
+    rimLightIntensity: 0.72,
+    woodRoughness: 0.48,
   },
   'ivory-studio': {
-    // Soft alabaster museum gallery studio look (preserved original Minimal look)
-    background: 0xeae6de,
-    woodBase: '#e3dcd0',
-    woodGrain: '#d1c7b8',
-    woodHighlight: '#f2ede4',
-    backPanelBase: '#ebe7df',
-    backPanelGrain: '#e2ddd3',
-    ambientColor: 0xffffff,
+    // Medium Warm Sandstone & Honey-Oak Editorial Study
+    background: 0xd4c8b5,
+    woodBase: '#c8a47c',
+    woodGrain: '#a9825a',
+    woodHighlight: '#dec09b',
+    backPanelBase: '#d8ccb9',
+    backPanelGrain: '#c8ba9f',
+    ambientColor: 0xfff8ed,
     ambientIntensity: 0.88,
-    envIntensity: 0.82,
-    keyLightColor: 0xfffcf5,
-    keyLightIntensity: 2.05,
-    fillLightColor: 0xf0f4fa,
-    fillLightIntensity: 0.72,
-    rimLightColor: 0xffffff,
-    rimLightIntensity: 0.32,
-    woodRoughness: 0.76,
+    envIntensity: 0.76,
+    keyLightColor: 0xfff3dd,
+    keyLightIntensity: 2.08,
+    fillLightColor: 0xe9e1d4,
+    fillLightIntensity: 0.76,
+    rimLightColor: 0xffefd6,
+    rimLightIntensity: 0.36,
+    woodRoughness: 0.74,
   },
   'bright-paper': {
-    // High-clarity sunlit bright studio with crisp light birch & porcelain gallery backdrop
-    background: 0xf8f9fb,
-    woodBase: '#f1ece2',
-    woodGrain: '#e2d9ca',
-    woodHighlight: '#fdfbf7',
-    backPanelBase: '#f8f9fb',
-    backPanelGrain: '#eff1f5',
+    // Clean Airy Mist-Slate Studio with Pale Nordic Ash Shelves (bright without glaring background)
+    background: 0xd9e1eb,
+    woodBase: '#e4dfd6',
+    woodGrain: '#cfc8bc',
+    woodHighlight: '#f4f1eb',
+    backPanelBase: '#dde4ee',
+    backPanelGrain: '#cfd8e4',
     ambientColor: 0xffffff,
-    ambientIntensity: 1.08,
-    envIntensity: 0.92,
-    keyLightColor: 0xffffff,
-    keyLightIntensity: 2.38,
-    fillLightColor: 0xf2f7ff,
-    fillLightIntensity: 0.92,
+    ambientIntensity: 0.96,
+    envIntensity: 0.84,
+    keyLightColor: 0xfcfdff,
+    keyLightIntensity: 2.25,
+    fillLightColor: 0xe6effa,
+    fillLightIntensity: 0.82,
     rimLightColor: 0xffffff,
-    rimLightIntensity: 0.48,
+    rimLightIntensity: 0.44,
     woodRoughness: 0.72,
   },
 };
@@ -646,20 +647,24 @@ export interface RgssSharpUniforms {
 }
 
 /**
- * 4-Tap Rotated-Grid Supersampling (RGSS) directly on pristine Mip 0 using screen-space
- * derivatives (dFdx / dFdy), combined with a real-time GPU Unsharp Mask and ink-preserving
- * paper luminosity curve driven live by Room Light and the active reading theme.
+ * 9-Tap Anisotropic Supersampling directly on pristine Mip 0 using screen-space derivatives
+ * (dFdx / dFdy), paired with:
+ * - Minification-aware ink-weight preservation so thin serif & Bengali strokes stay just as
+ *   crisp, dark, and solid at normal 1x reading view as when zoomed in
+ * - Live GPU Unsharp Mask driven by Room Light
+ * - Highlight-safe paper luminosity lift that keeps real cotton-rag paper fibers visible
+ *   even at maximum brightness in Bright Studio!
  */
 export function applyRgssSharpTextShader(
   material: THREE.MeshStandardMaterial
 ): RgssSharpUniforms {
   const uniforms: RgssSharpUniforms = {
-    uSharpen: { value: 0.52 },
-    uPaperBright: { value: 0.03 },
-    uInkDarken: { value: 0.48 },
+    uSharpen: { value: 0.56 },
+    uPaperBright: { value: 0.04 },
+    uInkDarken: { value: 0.54 },
   };
 
-  material.customProgramCacheKey = () => 'foliora_rgss_4tap_sharp_v2';
+  material.customProgramCacheKey = () => 'foliora_rgss_9tap_sharp_v3';
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uSharpen = uniforms.uSharpen;
     shader.uniforms.uPaperBright = uniforms.uPaperBright;
@@ -678,22 +683,47 @@ export function applyRgssSharpTextShader(
       `#ifdef USE_MAP
         vec2 rgssDx = dFdx( vMapUv );
         vec2 rgssDy = dFdy( vMapUv );
-        vec4 rgssCenter = texture2D( map, vMapUv );
-        vec4 rgss0 = texture2D( map, vMapUv + rgssDx * 0.125 + rgssDy * 0.375 );
-        vec4 rgss1 = texture2D( map, vMapUv - rgssDx * 0.125 - rgssDy * 0.375 );
-        vec4 rgss2 = texture2D( map, vMapUv + rgssDx * 0.375 - rgssDy * 0.125 );
-        vec4 rgss3 = texture2D( map, vMapUv - rgssDx * 0.375 + rgssDy * 0.125 );
-        vec4 rgssAvg = ( rgss0 + rgss1 + rgss2 + rgss3 ) * 0.25;
 
-        // Live GPU Unsharp Mask keeps small serif & Bengali strokes crisp without halo artifacts
+        // 9-tap anisotropic kernel covering the full screen-pixel footprint (eliminates 1x stroke skipping)
+        vec4 rgssCenter = texture2D( map, vMapUv );
+        vec4 rgss0 = texture2D( map, vMapUv + rgssDx * 0.16 + rgssDy * 0.36 );
+        vec4 rgss1 = texture2D( map, vMapUv - rgssDx * 0.16 - rgssDy * 0.36 );
+        vec4 rgss2 = texture2D( map, vMapUv + rgssDx * 0.36 - rgssDy * 0.16 );
+        vec4 rgss3 = texture2D( map, vMapUv - rgssDx * 0.36 + rgssDy * 0.16 );
+
+        vec4 rgss4 = texture2D( map, vMapUv + rgssDx * 0.44 + rgssDy * 0.44 );
+        vec4 rgss5 = texture2D( map, vMapUv - rgssDx * 0.44 - rgssDy * 0.44 );
+        vec4 rgss6 = texture2D( map, vMapUv + rgssDx * 0.44 - rgssDy * 0.44 );
+        vec4 rgss7 = texture2D( map, vMapUv - rgssDx * 0.44 + rgssDy * 0.44 );
+
+        vec4 innerAvg = ( rgss0 + rgss1 + rgss2 + rgss3 ) * 0.25;
+        vec4 outerAvg = ( rgss4 + rgss5 + rgss6 + rgss7 ) * 0.25;
+        vec4 rgssAvg = rgssCenter * 0.24 + innerAvg * 0.48 + outerAvg * 0.28;
+
+        // Live GPU Unsharp Mask (high-frequency micro-contrast without white ringing)
         vec3 sharpCol = clamp( rgssAvg.rgb + ( rgssCenter.rgb - rgssAvg.rgb ) * uSharpen, 0.0, 1.0 );
 
-        // Ink-preserving paper brightener & letterpress ink depth in linear color space
+        // Minification-aware ink-stroke preservation: keeps thin letters solid & readable at 1x,
+        // fades smoothly to 0 when zoomed in so close-up typography stays razor-true
+        float texelsPerPx = max( length( rgssDx ), length( rgssDy ) ) * 2048.0;
+        float minRate = clamp( ( texelsPerPx - 1.25 ) * 0.52, 0.0, 1.0 );
+        vec3 minInner = min( rgssCenter.rgb, min( min( rgss0.rgb, rgss1.rgb ), min( rgss2.rgb, rgss3.rgb ) ) );
+        float avgLuma = dot( rgssAvg.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
+        float minLuma = dot( minInner, vec3( 0.2126, 0.7152, 0.0722 ) );
+        float strokeEdge = smoothstep( 0.05, 0.42, avgLuma - minLuma );
+        sharpCol = mix( sharpCol, minInner, strokeEdge * minRate * 0.46 );
+
+        // Ink-preserving letterpress depth & non-clipping paper luminosity lift (keeps cotton grain visible!)
         float pageLuma = dot( sharpCol, vec3( 0.2126, 0.7152, 0.0722 ) );
-        float inkMask = 1.0 - smoothstep( 0.08, 0.58, pageLuma );
-        float paperMask = smoothstep( 0.52, 0.92, pageLuma );
+        float inkMask = 1.0 - smoothstep( 0.06, 0.62, pageLuma );
+        float paperMask = smoothstep( 0.55, 0.90, pageLuma );
         sharpCol = mix( sharpCol, pow( max( sharpCol, vec3( 0.0001 ) ), vec3( 1.0 + uInkDarken ) ), inkMask );
-        sharpCol = clamp( sharpCol + vec3( uPaperBright * paperMask ), 0.0, 1.0 );
+
+        // Soft-knee paper lift preserves paper fiber micro-contrast instead of clipping highlights to flat 1.0
+        vec3 paperMicroDetail = ( rgssCenter.rgb - outerAvg.rgb ) * 0.45 * paperMask;
+        float softLift = clamp( uPaperBright, 0.0, 0.28 );
+        vec3 liftedPaper = 1.0 - ( 1.0 - sharpCol ) * ( 1.0 - softLift );
+        sharpCol = mix( sharpCol, clamp( liftedPaper + paperMicroDetail, 0.0, 0.97 ), paperMask );
 
         diffuseColor *= vec4( sharpCol, rgssAvg.a );
       #endif`
