@@ -9,7 +9,7 @@ import type { BookRecord, LightingMode, ShelfTheme } from '../types/book';
 import { clamp } from '../utils/format';
 import { AmbienceRig } from './ambienceRig';
 import {
-  applySharpTextMipBias,
+  applyRgssSharpTextShader,
   createHeadbandTexture,
   createLinenClothBumpTexture,
   createPaperEdgeTexture,
@@ -43,13 +43,12 @@ const REST_SEG_X = 32;
 const REST_SEG_Y = 10;
 
 /**
- * Iconic sculptural open-book "seagull-wing" arch curve.
- * Deeply seated in the center spine valley (u=0), arching gracefully across the page,
- * and sloping cleanly down into the fanned outer page stack (u=1).
+ * Sculpted open-book "seagull-wing" arch curve tuned for uniform whole-page text clarity
+ * with a distinct center spine valley and curved fanned outer page stacks.
  */
 function organicPageArch(u: number): number {
   const s = clamp(u, 0, 1);
-  return Math.sin(Math.pow(s, 0.62) * Math.PI) * 0.21 + 0.015;
+  return Math.sin(Math.pow(s, 0.64) * Math.PI) * 0.175 + 0.015;
 }
 
 function easeOutCubic(t: number): number {
@@ -284,7 +283,7 @@ export class FlipbookScene {
     this.scene.environment = this.envRT.texture;
     this.scene.environmentIntensity = 0.56;
 
-    this.camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 40);
+    this.camera = new THREE.PerspectiveCamera(29, width / height, 0.1, 40);
 
     // Soft studio shadows (1024px on-demand shadow map + smooth contact shadow plane)
     this.ambientLight = new THREE.HemisphereLight(0xfff8ee, 0x261810, 0.88);
@@ -356,9 +355,9 @@ export class FlipbookScene {
     this.buildBookGeometry();
     this.scene.add(this.bookGroup);
 
-    // Natural eye-level perspective revealing double-arch top/bottom silhouettes, fanned edges & headband
-    this.bookGroup.rotation.x = -0.125;
-    this.bookGroup.position.y = 0.08;
+    // Upright front-and-center eye-level framing: uniform sharpness top-to-bottom while showing curved edges & headband
+    this.bookGroup.rotation.x = -0.068;
+    this.bookGroup.position.y = 0.035;
 
     this.updateCameraFraming(width, height);
     this.setLightingMode(this.lightingMode);
@@ -530,7 +529,7 @@ export class FlipbookScene {
     this.rightStackMesh.receiveShadow = true;
     this.bookGroup.add(this.rightStackMesh);
 
-    // Ultra-crisp Resting Left & Right Open Pages (NO noisy bumpMap + -1.0 sharp mip-bias shader!)
+    // Ultra-crisp Resting Left & Right Open Pages (4-tap RGSS supersampling directly on Mip 0!)
     const leftGeo = this.createCurvedRestingPageGeometry('left');
     this.leftPageMat = new THREE.MeshStandardMaterial({
       map: this.coverEndpaperTex,
@@ -538,7 +537,7 @@ export class FlipbookScene {
       metalness: 0.0,
       envMapIntensity: 0.14,
     });
-    applySharpTextMipBias(this.leftPageMat, -1.0);
+    applyRgssSharpTextShader(this.leftPageMat);
     this.disposables.push(leftGeo, this.leftPageMat);
     this.leftPageMesh = new THREE.Mesh(leftGeo, this.leftPageMat);
     this.leftPageMesh.receiveShadow = true;
@@ -551,13 +550,13 @@ export class FlipbookScene {
       metalness: 0.0,
       envMapIntensity: 0.14,
     });
-    applySharpTextMipBias(this.rightPageMat, -1.0);
+    applyRgssSharpTextShader(this.rightPageMat);
     this.disposables.push(rightGeo, this.rightPageMat);
     this.rightPageMesh = new THREE.Mesh(rightGeo, this.rightPageMat);
     this.rightPageMesh.receiveShadow = true;
     this.bookGroup.add(this.rightPageMesh);
 
-    // Turning Sheet (double-face curved mesh with crisp sharp mip-bias & non-mirrored back UV)
+    // Turning Sheet (double-face curved mesh with 4-tap RGSS shader & non-mirrored back UV)
     this.turningFrontGeo = new THREE.PlaneGeometry(
       this.pageW,
       this.pageH,
@@ -584,7 +583,7 @@ export class FlipbookScene {
       envMapIntensity: 0.14,
       side: THREE.FrontSide,
     });
-    applySharpTextMipBias(this.turningFrontMat, -0.9);
+    applyRgssSharpTextShader(this.turningFrontMat);
 
     this.turningBackMat = new THREE.MeshStandardMaterial({
       map: this.blankPaperTex,
@@ -593,7 +592,7 @@ export class FlipbookScene {
       envMapIntensity: 0.14,
       side: THREE.BackSide,
     });
-    applySharpTextMipBias(this.turningBackMat, -0.9);
+    applyRgssSharpTextShader(this.turningBackMat);
 
     this.disposables.push(
       this.turningFrontGeo,
@@ -1181,16 +1180,17 @@ export class FlipbookScene {
     const aspect = width / Math.max(height, 1);
     this.camera.aspect = aspect;
 
+    // Close, immersive front-of-screen framing (~93% of viewport height!)
     const targetW =
-      this.layoutMode === 'single' ? this.pageW * 1.14 : this.pageW * 2.24;
-    const targetH = this.pageH * 1.16;
+      this.layoutMode === 'single' ? this.pageW * 1.04 : this.pageW * 2.08;
+    const targetH = this.pageH * 1.05;
 
     const vFov = THREE.MathUtils.degToRad(this.camera.fov);
     const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect);
 
-    const distH = (targetH * 0.52) / Math.tan(vFov / 2);
-    const distW = (targetW * 0.52) / Math.tan(hFov / 2);
-    this.baseCamZ = clamp(Math.max(distH, distW), 3.4, 9.6);
+    const distH = (targetH * 0.505) / Math.tan(vFov / 2);
+    const distW = (targetW * 0.505) / Math.tan(hFov / 2);
+    this.baseCamZ = clamp(Math.max(distH, distW), 3.2, 9.8);
 
     this.applyCameraTransform();
     this.camera.updateProjectionMatrix();
@@ -1198,7 +1198,7 @@ export class FlipbookScene {
 
   private applyCameraTransform(): void {
     const z = this.baseCamZ / this.zoom;
-    this.camera.position.set(this.panX, this.panY - 0.16 / this.zoom, z);
+    this.camera.position.set(this.panX, this.panY - 0.08 / this.zoom, z);
     this.camera.lookAt(this.panX, this.panY, 0);
   }
 

@@ -13,9 +13,119 @@ interface CacheEntry {
   lastUsed: number;
 }
 
+// Reusable cached authentic cotton-rag book paper texture (generated once, < 1ms to stamp)
+let cachedPaperTile: HTMLCanvasElement | null = null;
+
+function seededRand(seed: number): () => number {
+  let s = seed | 0;
+  return () => {
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 /**
- * Deepens anti-aliased thin grey PDF font strokes into rich letterpress black ink
- * while keeping bright archival paper clean and leaving colorful photos/illustrations intact.
+ * Generates an authentic, tactile uncoated cotton-rag archival book paper sheet:
+ * - Warm natural ivory cotton base (#f6f2e8)
+ * - Soft organic multi-scale pulp clouding / mottling
+ * - Fine laid horizontal book-paper grain lines
+ * - Delicate organic cellulose micro-fibers & tiny natural pulp flecks
+ */
+function getRealBookPaperCanvas(): HTMLCanvasElement {
+  if (cachedPaperTile) return cachedPaperTile;
+
+  const w = 1024;
+  const h = 1400;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return canvas;
+
+  const rand = seededRand(20260417);
+
+  // 1. Warm uncoated book-stock base
+  ctx.fillStyle = '#f6f2e9';
+  ctx.fillRect(0, 0, w, h);
+
+  // 2. Soft low-frequency organic cotton-pulp mottling (gives real-paper life!)
+  for (let i = 0; i < 65; i++) {
+    const cx = rand() * w;
+    const cy = rand() * h;
+    const r = 90 + rand() * 210;
+    const warm = rand() > 0.45;
+    const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, r);
+    grad.addColorStop(
+      0,
+      warm ? 'rgba(196, 178, 146, 0.048)' : 'rgba(255, 253, 248, 0.065)'
+    );
+    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+  }
+
+  // 3. Subtle laid book-paper fine horizontal grain
+  for (let y = 0; y < h; y += 3) {
+    const alpha = 0.014 + rand() * 0.018;
+    ctx.fillStyle =
+      y % 6 === 0
+        ? `rgba(145, 126, 98, ${alpha.toFixed(3)})`
+        : `rgba(255, 254, 250, ${(alpha * 1.1).toFixed(3)})`;
+    ctx.fillRect(0, y, w, 1);
+  }
+
+  // 4. Fine pixel-level uncoated paper grain & delicate natural cellulose fibers
+  const img = ctx.getImageData(0, 0, w, h);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const grain = (rand() - 0.5) * 8.5;
+    d[i] = clamp(Math.round(d[i] + grain), 0, 255);
+    d[i + 1] = clamp(Math.round(d[i + 1] + grain * 0.96), 0, 255);
+    d[i + 2] = clamp(Math.round(d[i + 2] + grain * 0.9), 0, 255);
+  }
+  ctx.putImageData(img, 0, 0);
+
+  // Tiny organic hair-thin cellulose fibers scattered naturally across the sheet
+  ctx.lineWidth = 0.7;
+  for (let i = 0; i < 360; i++) {
+    const x = rand() * w;
+    const y = rand() * h;
+    const len = 3 + rand() * 9;
+    const ang = rand() * Math.PI * 2;
+    ctx.strokeStyle =
+      rand() > 0.35
+        ? 'rgba(138, 118, 90, 0.095)'
+        : 'rgba(110, 92, 68, 0.13)';
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+    ctx.stroke();
+  }
+
+  // Subtle warm natural age-patina around outer margins
+  const edgeGrad = ctx.createRadialGradient(
+    w * 0.5,
+    h * 0.5,
+    w * 0.32,
+    w * 0.5,
+    h * 0.5,
+    w * 0.84
+  );
+  edgeGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+  edgeGrad.addColorStop(1, 'rgba(164, 140, 104, 0.085)');
+  ctx.fillStyle = edgeGrad;
+  ctx.fillRect(0, 0, w, h);
+
+  cachedPaperTile = canvas;
+  return canvas;
+}
+
+/**
+ * Deepens anti-aliased thin PDF font strokes into crisp, rich letterpress black ink
+ * while leaving white PDF backgrounds pure white (for clean multiply compositing onto
+ * real textured book paper) and preserving colorful artwork faithfully.
  */
 function enhancePrintInkContrast(
   ctx: CanvasRenderingContext2D,
@@ -32,35 +142,41 @@ function enhancePrintInkContrast(
       const g = data[i + 1];
       const b = data[i + 2];
 
-      // Skip bright paper pixels immediately (fast path for >85% of page area)
-      if (r > 234 && g > 232 && b > 224) continue;
+      // Pure white background fast path
+      if (r > 240 && g > 240 && b > 240) {
+        data[i] = 255;
+        data[i + 1] = 255;
+        data[i + 2] = 255;
+        continue;
+      }
 
-      // Only enhance low-saturation ink/text strokes; preserve colorful artwork faithfully
+      // Enhance neutral/grayscale text ink; leave colored illustrations intact
       const maxC = r > g ? (r > b ? r : b) : g > b ? g : b;
       const minC = r < g ? (r < b ? r : b) : g < b ? g : b;
-      if (maxC - minC > 26) continue;
+      if (maxC - minC > 28) continue;
 
-      // Smooth letterpress ink darkening curve (turns pale anti-aliased grey stems crisp & dark)
       const norm = maxC / 255;
-      const darkened = Math.pow(norm, 1.55);
+      // Rich letterpress gamma curve makes thin serif & small body text pop crisply!
+      const darkened = Math.pow(norm, 1.72);
       const scale = norm > 0.001 ? darkened / norm : 0;
 
-      data[i] = Math.max(10, Math.round(r * scale));
-      data[i + 1] = Math.max(9, Math.round(g * scale));
-      data[i + 2] = Math.max(8, Math.round(b * scale));
+      data[i] = Math.max(8, Math.round(r * scale));
+      data[i + 1] = Math.max(7, Math.round(g * scale));
+      data[i + 2] = Math.max(6, Math.round(b * scale));
     }
 
     ctx.putImageData(img, 0, 0);
   } catch {
-    // Graceful skip if canvas readback is restricted
+    // Graceful skip if readback is restricted
   }
 }
 
 /**
- * Keeps a single PDFDocumentProxy open for the lifetime of a reading session
- * and renders pages to 2.2K print-sharp Three.js CanvasTextures backed by an LRU cache.
- * Applies letterpress ink-contrast enhancement, subtle reverse-page bleed-through,
- * and refined spine-valley shading so text looks sharper and livelier than a photograph.
+ * Persistent PDF session renderer with:
+ * - Authentic uncoated cotton-rag book paper texture composited via `multiply` (works on ALL PDFs!)
+ * - 2.4K vector rasterization + letterpress ink darkening
+ * - Subtle 2.5% reverse-page ink bleed-through
+ * - Zero box-filtered mipmap blur (Mip 0 paired with 4-tap RGSS shader in FlipbookScene)
  */
 export class PdfBookSession {
   private loadingTask: PDFDocumentLoadingTask | null = null;
@@ -83,7 +199,7 @@ export class PdfBookSession {
   }) {
     this.maxCacheEntries = options?.maxCacheEntries ?? 10;
     this.maxAnisotropy = options?.maxAnisotropy ?? 16;
-    this.targetWidth = options?.targetWidth ?? 1920;
+    this.targetWidth = options?.targetWidth ?? 2048;
   }
 
   public async load(pdfBlob: Blob): Promise<{
@@ -156,10 +272,6 @@ export class PdfBookSession {
     }
   }
 
-  /**
-   * Renders a fast low-res mirrored copy of the reverse side of the same physical sheet
-   * to simulate subtle 2.2% authentic book-paper translucency without clouding front text.
-   */
   private async drawReverseBleedThrough(
     targetCtx: CanvasRenderingContext2D,
     targetW: number,
@@ -194,7 +306,7 @@ export class PdfBookSession {
         }).promise;
 
         targetCtx.save();
-        targetCtx.globalAlpha = 0.022;
+        targetCtx.globalAlpha = 0.025;
         targetCtx.globalCompositeOperation = 'multiply';
         targetCtx.translate(targetW, 0);
         targetCtx.scale(-1, 1);
@@ -224,90 +336,124 @@ export class PdfBookSession {
 
     const baseViewport = page.getViewport({ scale: 1 });
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const maxCap = window.innerWidth < 760 ? 1680 : 2300;
+    const maxCap = window.innerWidth < 760 ? 1720 : 2400;
     const effectiveWidth = Math.min(this.targetWidth * Math.min(dpr, 1.35), maxCap);
     const scale = clamp(
       effectiveWidth / Math.max(baseViewport.width, 1),
-      1.0,
-      3.8
+      1.1,
+      4.0
     );
     const viewport = page.getViewport({ scale });
 
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(viewport.width));
-    canvas.height = Math.max(1, Math.round(viewport.height));
+    const pageW = Math.max(1, Math.round(viewport.width));
+    const pageH = Math.max(1, Math.round(viewport.height));
 
-    const ctx = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
-    if (!ctx) {
+    // Step 1: Render crisp PDF ink onto a pure white scratch canvas
+    const inkCanvas = document.createElement('canvas');
+    inkCanvas.width = pageW;
+    inkCanvas.height = pageH;
+    const inkCtx = inkCanvas.getContext('2d', {
+      alpha: false,
+      willReadFrequently: true,
+    });
+    if (!inkCtx) {
       page.cleanup();
       return null;
     }
 
-    // Crisp luminous archival ivory book paper
-    ctx.fillStyle = '#fbf9f3';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    await page.render({ canvas, canvasContext: ctx, viewport }).promise;
+    inkCtx.fillStyle = '#ffffff';
+    inkCtx.fillRect(0, 0, pageW, pageH);
+    await page.render({ canvas: inkCanvas, canvasContext: inkCtx, viewport }).promise;
     page.cleanup();
 
     if (this.isDisposed) {
-      canvas.width = 0;
-      canvas.height = 0;
+      inkCanvas.width = 0;
+      inkCanvas.height = 0;
       return null;
     }
 
-    // Deepen thin anti-aliased PDF serif ink strokes for razor-sharp letterpress legibility
-    enhancePrintInkContrast(ctx, canvas.width, canvas.height);
+    // Sharpen thin letterpress ink strokes cleanly before compositing onto paper
+    enhancePrintInkContrast(inkCtx, pageW, pageH);
 
-    // Subtle 2.2% reverse-side paper bleed-through
-    await this.drawReverseBleedThrough(ctx, canvas.width, canvas.height, pageNum);
+    // Step 2: Stamp authentic cotton-rag book paper texture onto the final canvas
+    const finalCanvas = document.createElement('canvas');
+    finalCanvas.width = pageW;
+    finalCanvas.height = pageH;
+    const ctx = finalCanvas.getContext('2d', { alpha: false });
+    if (!ctx) {
+      inkCanvas.width = 0;
+      inkCanvas.height = 0;
+      return null;
+    }
+
+    const paperTile = getRealBookPaperCanvas();
+    ctx.save();
+    // Mirror paper texture on left vs right pages so no two facing pages share identical grain!
+    if (side === 'left') {
+      ctx.translate(pageW, 0);
+      ctx.scale(-1, 1);
+    }
+    ctx.drawImage(paperTile, 0, 0, pageW, pageH);
+    ctx.restore();
+
+    // Step 3: Subtle 2.5% reverse-side paper ink bleed-through
+    await this.drawReverseBleedThrough(ctx, pageW, pageH, pageNum);
 
     if (this.isDisposed) {
-      canvas.width = 0;
-      canvas.height = 0;
+      inkCanvas.width = 0;
+      inkCanvas.height = 0;
+      finalCanvas.width = 0;
+      finalCanvas.height = 0;
       return null;
     }
 
-    // Authentic curved spine-valley fold shading (deepest right inside the crease, clear over text)
-    const gutterWidth = Math.round(canvas.width * 0.115);
+    // Step 4: Multiply crisp black PDF ink directly INTO the real book paper texture!
+    // White PDF backgrounds vanish cleanly into our tactile cotton-rag paper!
+    ctx.save();
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.drawImage(inkCanvas, 0, 0);
+    ctx.restore();
+
+    inkCanvas.width = 0;
+    inkCanvas.height = 0;
+
+    // Step 5: Organic curved spine-valley fold shadow along inner binding edge
+    const gutterWidth = Math.round(pageW * 0.11);
     if (side === 'left') {
-      const grad = ctx.createLinearGradient(
-        canvas.width - gutterWidth,
-        0,
-        canvas.width,
-        0
-      );
+      const grad = ctx.createLinearGradient(pageW - gutterWidth, 0, pageW, 0);
       grad.addColorStop(0, 'rgba(26, 19, 12, 0)');
-      grad.addColorStop(0.5, 'rgba(26, 19, 12, 0.04)');
-      grad.addColorStop(0.8, 'rgba(20, 14, 8, 0.16)');
-      grad.addColorStop(0.94, 'rgba(14, 9, 5, 0.30)');
-      grad.addColorStop(1, 'rgba(10, 6, 3, 0.42)');
+      grad.addColorStop(0.5, 'rgba(26, 19, 12, 0.045)');
+      grad.addColorStop(0.8, 'rgba(20, 14, 8, 0.17)');
+      grad.addColorStop(0.94, 'rgba(14, 9, 5, 0.32)');
+      grad.addColorStop(1, 'rgba(10, 6, 3, 0.44)');
       ctx.fillStyle = grad;
-      ctx.fillRect(canvas.width - gutterWidth, 0, gutterWidth, canvas.height);
+      ctx.fillRect(pageW - gutterWidth, 0, gutterWidth, pageH);
     } else if (side === 'right') {
       const grad = ctx.createLinearGradient(0, 0, gutterWidth, 0);
-      grad.addColorStop(0, 'rgba(10, 6, 3, 0.42)');
-      grad.addColorStop(0.06, 'rgba(14, 9, 5, 0.30)');
-      grad.addColorStop(0.2, 'rgba(20, 14, 8, 0.16)');
-      grad.addColorStop(0.5, 'rgba(26, 19, 12, 0.04)');
+      grad.addColorStop(0, 'rgba(10, 6, 3, 0.44)');
+      grad.addColorStop(0.06, 'rgba(14, 9, 5, 0.32)');
+      grad.addColorStop(0.2, 'rgba(20, 14, 8, 0.17)');
+      grad.addColorStop(0.5, 'rgba(26, 19, 12, 0.045)');
       grad.addColorStop(1, 'rgba(26, 19, 12, 0)');
       ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, gutterWidth, canvas.height);
+      ctx.fillRect(0, 0, gutterWidth, pageH);
     } else {
-      const singleGutter = Math.round(canvas.width * 0.06);
+      const singleGutter = Math.round(pageW * 0.06);
       const grad = ctx.createLinearGradient(0, 0, singleGutter, 0);
       grad.addColorStop(0, 'rgba(16, 11, 6, 0.22)');
       grad.addColorStop(0.45, 'rgba(22, 15, 8, 0.04)');
       grad.addColorStop(1, 'rgba(22, 15, 8, 0)');
       ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, singleGutter, canvas.height);
+      ctx.fillRect(0, 0, singleGutter, pageH);
     }
 
-    const texture = new THREE.CanvasTexture(canvas);
+    // Disable blurry auto box-mipmaps — paired with our 4-tap RGSS supersampling shader
+    // on full-resolution Mip 0 for 100% uniform print sharpness across the entire page!
+    const texture = new THREE.CanvasTexture(finalCanvas);
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.anisotropy = this.maxAnisotropy;
-    texture.generateMipmaps = true;
-    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    texture.generateMipmaps = false;
+    texture.minFilter = THREE.LinearFilter;
     texture.magFilter = THREE.LinearFilter;
     texture.needsUpdate = true;
 

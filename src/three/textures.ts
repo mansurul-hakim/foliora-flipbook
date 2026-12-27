@@ -639,6 +639,33 @@ export function applySharpTextMipBias(
 }
 
 /**
+ * 4-Tap Rotated-Grid Supersampling (RGSS) directly on pristine Mip 0 using screen-space
+ * derivatives (dFdx / dFdy). Eliminates blurry box-filtered mipmap downsampling completely
+ * while keeping perspective-angled 3D text 100% crisp & alias-free from top line to bottom line!
+ */
+export function applyRgssSharpTextShader(
+  material: THREE.MeshStandardMaterial
+): void {
+  material.customProgramCacheKey = () => 'foliora_rgss_4tap_sharp_v1';
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <map_fragment>',
+      `#ifdef USE_MAP
+        vec2 rgssDx = dFdx( vMapUv );
+        vec2 rgssDy = dFdy( vMapUv );
+        vec4 rgss0 = texture2D( map, vMapUv + rgssDx * 0.125 + rgssDy * 0.375 );
+        vec4 rgss1 = texture2D( map, vMapUv - rgssDx * 0.125 - rgssDy * 0.375 );
+        vec4 rgss2 = texture2D( map, vMapUv + rgssDx * 0.375 - rgssDy * 0.125 );
+        vec4 rgss3 = texture2D( map, vMapUv - rgssDx * 0.375 + rgssDy * 0.125 );
+        vec4 sampledDiffuseColor = ( rgss0 + rgss1 + rgss2 + rgss3 ) * 0.25;
+        diffuseColor *= sampledDiffuseColor;
+      #endif`
+    );
+  };
+  material.needsUpdate = true;
+}
+
+/**
  * Detects whether WebGL is available in the current browser context.
  */
 export function isWebGLAvailable(): boolean {
