@@ -162,6 +162,10 @@ export class FlipbookScene {
 
   private leftPageMesh!: THREE.Mesh;
   private rightPageMesh!: THREE.Mesh;
+  private leftPageGeo!: THREE.PlaneGeometry;
+  private rightPageGeo!: THREE.PlaneGeometry;
+  private baseLeftPositions!: Float32Array;
+  private baseRightPositions!: Float32Array;
   private leftPageMat!: THREE.MeshStandardMaterial;
   private rightPageMat!: THREE.MeshStandardMaterial;
 
@@ -196,7 +200,7 @@ export class FlipbookScene {
   private targetPanY = 0;
   private baseCamZ = 4.65;
 
-  // Interactive page turn / drag state
+  // Interactive page turn / drag & tactile edge-hover curl state
   private isFlipping = false;
   private isDraggingTurn = false;
   private isPanning = false;
@@ -206,6 +210,13 @@ export class FlipbookScene {
   private turnVelocity = 0;
   private cornerBias = 0;
   private pendingTargetPage: number | null = null;
+
+  private hoverCurlNext = 0;
+  private targetHoverCurlNext = 0;
+  private hoverCurlPrev = 0;
+  private targetHoverCurlPrev = 0;
+  private hoverYNext = 0;
+  private hoverYPrev = 0;
 
   private pointerDownX = 0;
   private pointerDownY = 0;
@@ -374,6 +385,7 @@ export class FlipbookScene {
     dom.addEventListener('pointermove', this.handlePointerMove);
     dom.addEventListener('pointerup', this.handlePointerUp);
     dom.addEventListener('pointercancel', this.handlePointerUp);
+    dom.addEventListener('pointerleave', this.handlePointerLeave);
     dom.addEventListener('wheel', this.handleWheel, { passive: false });
 
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
@@ -533,8 +545,11 @@ export class FlipbookScene {
     this.rightStackMesh.receiveShadow = true;
     this.bookGroup.add(this.rightStackMesh);
 
-    // Ultra-crisp Resting Left & Right Open Pages (4-tap RGSS supersampling directly on Mip 0!)
-    const leftGeo = this.createCurvedRestingPageGeometry('left');
+    // Ultra-crisp Resting Left & Right Open Pages (9-tap RGSS supersampling directly on Mip 0!)
+    this.leftPageGeo = this.createCurvedRestingPageGeometry('left');
+    this.baseLeftPositions = new Float32Array(
+      this.leftPageGeo.attributes.position.array as ArrayLike<number>
+    );
     this.leftPageMat = new THREE.MeshStandardMaterial({
       map: this.coverEndpaperTex,
       roughness: 0.98,
@@ -542,12 +557,15 @@ export class FlipbookScene {
       envMapIntensity: 0.14,
     });
     this.sharpUniforms.push(applyRgssSharpTextShader(this.leftPageMat));
-    this.disposables.push(leftGeo, this.leftPageMat);
-    this.leftPageMesh = new THREE.Mesh(leftGeo, this.leftPageMat);
+    this.disposables.push(this.leftPageGeo, this.leftPageMat);
+    this.leftPageMesh = new THREE.Mesh(this.leftPageGeo, this.leftPageMat);
     this.leftPageMesh.receiveShadow = true;
     this.bookGroup.add(this.leftPageMesh);
 
-    const rightGeo = this.createCurvedRestingPageGeometry('right');
+    this.rightPageGeo = this.createCurvedRestingPageGeometry('right');
+    this.baseRightPositions = new Float32Array(
+      this.rightPageGeo.attributes.position.array as ArrayLike<number>
+    );
     this.rightPageMat = new THREE.MeshStandardMaterial({
       map: this.blankPaperTex,
       roughness: 0.98,
@@ -555,8 +573,8 @@ export class FlipbookScene {
       envMapIntensity: 0.14,
     });
     this.sharpUniforms.push(applyRgssSharpTextShader(this.rightPageMat));
-    this.disposables.push(rightGeo, this.rightPageMat);
-    this.rightPageMesh = new THREE.Mesh(rightGeo, this.rightPageMat);
+    this.disposables.push(this.rightPageGeo, this.rightPageMat);
+    this.rightPageMesh = new THREE.Mesh(this.rightPageGeo, this.rightPageMat);
     this.rightPageMesh.receiveShadow = true;
     this.bookGroup.add(this.rightPageMesh);
 
@@ -901,6 +919,7 @@ export class FlipbookScene {
     initialProgress: number,
     cornerBias = 0
   ): void {
+    this.clearHoverCurl();
     this.isFlipping = true;
     this.flipDirection = direction;
     this.pendingTargetPage = targetPage;
@@ -1219,7 +1238,7 @@ export class FlipbookScene {
 
     const candleMarginW =
       this.lightingMode === 'candle' && this.layoutMode === 'spread'
-        ? 1.15
+        ? 1.28
         : 0;
     const targetW =
       this.layoutMode === 'single'
@@ -1244,7 +1263,7 @@ export class FlipbookScene {
       this.lightingMode === 'candle' &&
       this.layoutMode === 'spread' &&
       this.zoom <= 1.05
-        ? -0.2
+        ? -0.25
         : 0;
     this.camera.position.set(
       this.panX + candleShiftX,
@@ -1253,6 +1272,87 @@ export class FlipbookScene {
     );
     this.camera.lookAt(this.panX + candleShiftX, this.panY, 0);
   }
+
+  private clearHoverCurl(): void {
+    const hadCurl =
+      this.hoverCurlNext > 0.0005 || this.hoverCurlPrev > 0.0005;
+    this.hoverCurlNext = 0;
+    this.targetHoverCurlNext = 0;
+    this.hoverCurlPrev = 0;
+    this.targetHoverCurlPrev = 0;
+    if (hadCurl) {
+      this.applyHoverCurlDeformation('right', 0, 0);
+      this.applyHoverCurlDeformation('left', 0, 0);
+    }
+  }
+
+  /**
+   * Gently bends the hovered outer edge / corner of a resting page upward in 3D,
+   * giving an authentic physical "hand feel" before the user clicks or drags to turn.
+   */
+  private applyHoverCurlDeformation(
+    side: 'left' | 'right',
+    amount: number,
+    hoverY: number
+  ): void {
+    const geo = side === 'right' ? this.rightPageGeo : this.leftPageGeo;
+    const base =
+      side === 'right' ? this.baseRightPositions : this.baseLeftPositions;
+    if (!geo || !base) return;
+
+    const pos = geo.attributes.position;
+    const arr = pos.array as Float32Array;
+
+    if (amount <= 0.0005) {
+      arr.set(base);
+      pos.needsUpdate = true;
+      geo.computeVertexNormals();
+      return;
+    }
+
+    const halfH = Math.max(this.pageH * 0.5, 0.01);
+    const sign = side === 'right' ? 1 : -1;
+
+    for (let i = 0; i < pos.count; i++) {
+      const idx = i * 3;
+      const bx = base[idx];
+      const by = base[idx + 1];
+      const bz = base[idx + 2];
+
+      const u = clamp(Math.abs(bx) / this.pageW, 0, 1);
+      if (u <= 0.58) {
+        arr[idx] = bx;
+        arr[idx + 1] = by;
+        arr[idx + 2] = bz;
+        continue;
+      }
+
+      // Smooth parabolic peel across outer 42% of the page width, focused around cursor Y
+      const edgeT = (u - 0.58) / 0.42;
+      const edgeMask = edgeT * edgeT * (1.25 - 0.25 * edgeT);
+      const v = clamp(by / halfH, -1, 1);
+      const dy = v - hoverY;
+      const verticalWeight = 0.44 + 0.56 * Math.exp(-(dy * dy) / 0.9);
+      const curl = amount * edgeMask * verticalWeight;
+
+      // Lift upward in +Z and curve slightly inward along X (paper bends without stretching)
+      arr[idx] = bx - sign * curl * 0.075;
+      arr[idx + 1] = by;
+      arr[idx + 2] = bz + curl * 0.24;
+    }
+
+    pos.needsUpdate = true;
+    geo.computeVertexNormals();
+  }
+
+  private handlePointerLeave = (): void => {
+    this.renderer.domElement.style.cursor = 'default';
+    if (this.targetHoverCurlNext > 0 || this.targetHoverCurlPrev > 0) {
+      this.targetHoverCurlNext = 0;
+      this.targetHoverCurlPrev = 0;
+      this.requestRender();
+    }
+  };
 
   private handlePointerDown = (e: PointerEvent): void => {
     this.callbacks.onUserActivity?.();
@@ -1267,6 +1367,7 @@ export class FlipbookScene {
 
     if (this.zoom > 1.05) {
       this.isPanning = true;
+      this.renderer.domElement.style.cursor = 'grabbing';
       this.renderer.domElement.setPointerCapture(e.pointerId);
       return;
     }
@@ -1277,6 +1378,64 @@ export class FlipbookScene {
 
   private handlePointerMove = (e: PointerEvent): void => {
     this.callbacks.onUserActivity?.();
+
+    const dom = this.renderer.domElement;
+    const rect = dom.getBoundingClientRect();
+    const relX = clamp((e.clientX - rect.left) / Math.max(rect.width, 1), 0, 1);
+    const relY = clamp((e.clientY - rect.top) / Math.max(rect.height, 1), 0, 1);
+
+    // Pure hover feedback (no button pressed): hand cursor + subtle 3D page-edge bend on left/right edges
+    if (this.activePointerId === null) {
+      if (this.zoom > 1.05) {
+        dom.style.cursor = 'grab';
+        if (this.targetHoverCurlNext > 0 || this.targetHoverCurlPrev > 0) {
+          this.targetHoverCurlNext = 0;
+          this.targetHoverCurlPrev = 0;
+          this.requestRender();
+        }
+        return;
+      }
+
+      if (this.isFlipping) {
+        dom.style.cursor = 'default';
+        return;
+      }
+
+      const inVerticalBook = relY >= 0.03 && relY <= 0.97;
+      const rightEdgeMin = this.layoutMode === 'single' ? 0.68 : 0.72;
+      const leftEdgeMax = this.layoutMode === 'single' ? 0.32 : 0.28;
+      const canNext = this.getNextTargetPage() !== null;
+      const canPrev = this.getPrevTargetPage() !== null;
+      const pageY = clamp((0.5 - relY) * 2, -1, 1);
+
+      let nextTarget = 0;
+      let prevTarget = 0;
+      let nextCursor = 'default';
+
+      if (inVerticalBook && relX >= rightEdgeMin && canNext) {
+        nextTarget = 1;
+        this.hoverYNext = pageY;
+        nextCursor = 'pointer';
+      } else if (inVerticalBook && relX <= leftEdgeMax && canPrev) {
+        prevTarget = 1;
+        this.hoverYPrev = pageY;
+        nextCursor = 'pointer';
+      }
+
+      dom.style.cursor = nextCursor;
+
+      if (
+        nextTarget !== this.targetHoverCurlNext ||
+        prevTarget !== this.targetHoverCurlPrev ||
+        nextTarget > 0 ||
+        prevTarget > 0
+      ) {
+        this.targetHoverCurlNext = nextTarget;
+        this.targetHoverCurlPrev = prevTarget;
+        this.requestRender();
+      }
+      return;
+    }
 
     if (this.activePointerId !== e.pointerId) return;
 
@@ -1296,8 +1455,6 @@ export class FlipbookScene {
     }
 
     const totalDx = e.clientX - this.pointerDownX;
-    const rect = this.renderer.domElement.getBoundingClientRect();
-    const relY = clamp((e.clientY - rect.top) / Math.max(rect.height, 1), 0, 1);
     const bias = (relY - 0.5) * 2;
 
     if (!this.isDraggingTurn && !this.isFlipping && Math.abs(totalDx) > 12) {
@@ -1305,12 +1462,14 @@ export class FlipbookScene {
         const nextTarget = this.getNextTargetPage();
         if (nextTarget !== null) {
           this.isDraggingTurn = true;
+          dom.style.cursor = 'grabbing';
           this.beginTurnVisuals('next', nextTarget, 0.02, bias);
         }
       } else {
         const prevTarget = this.getPrevTargetPage();
         if (prevTarget !== null) {
           this.isDraggingTurn = true;
+          dom.style.cursor = 'grabbing';
           this.beginTurnVisuals('prev', prevTarget, 0.98, bias);
         }
       }
@@ -1342,6 +1501,8 @@ export class FlipbookScene {
 
     if (this.isPanning) {
       this.isPanning = false;
+      this.renderer.domElement.style.cursor =
+        this.zoom > 1.05 ? 'grab' : 'default';
       return;
     }
 
@@ -1355,6 +1516,7 @@ export class FlipbookScene {
 
     if (this.isDraggingTurn) {
       this.isDraggingTurn = false;
+      this.renderer.domElement.style.cursor = 'default';
       const flickSpeed = Math.abs(totalDx) / elapsed;
       if (this.flipDirection === 'next') {
         const commit =
@@ -1442,9 +1604,14 @@ export class FlipbookScene {
     const dt = Math.min((now - this.lastFrameTime) / 1000, 0.05);
     this.lastFrameTime = now;
 
+    const hoverAnimating =
+      Math.abs(this.targetHoverCurlNext - this.hoverCurlNext) > 0.002 ||
+      Math.abs(this.targetHoverCurlPrev - this.hoverCurlPrev) > 0.002;
+
     const isInteracting =
       this.isFlipping ||
       this.isDraggingTurn ||
+      hoverAnimating ||
       Math.abs(this.targetZoom - this.zoom) > 0.001 ||
       Math.abs(this.targetPanX - this.panX) > 0.001 ||
       Math.abs(this.targetPanY - this.panY) > 0.001;
@@ -1461,6 +1628,55 @@ export class FlipbookScene {
     }
 
     let needsMoreFrames = ambienceAnimating;
+
+    // Smoothly animate tactile 3D edge-hover curl on left / right resting pages
+    if (!this.isFlipping && !this.isDraggingTurn) {
+      const hoverLerp = Math.min(1, dt * 13);
+      if (
+        Math.abs(this.targetHoverCurlNext - this.hoverCurlNext) > 0.002 ||
+        this.hoverCurlNext > 0.002
+      ) {
+        this.hoverCurlNext +=
+          (this.targetHoverCurlNext - this.hoverCurlNext) * hoverLerp;
+        if (
+          this.targetHoverCurlNext === 0 &&
+          this.hoverCurlNext < 0.003
+        ) {
+          this.hoverCurlNext = 0;
+        }
+        this.applyHoverCurlDeformation(
+          'right',
+          this.hoverCurlNext,
+          this.hoverYNext
+        );
+        if (Math.abs(this.targetHoverCurlNext - this.hoverCurlNext) > 0.002) {
+          needsMoreFrames = true;
+        }
+      }
+
+      if (
+        this.layoutMode === 'spread' &&
+        (Math.abs(this.targetHoverCurlPrev - this.hoverCurlPrev) > 0.002 ||
+          this.hoverCurlPrev > 0.002)
+      ) {
+        this.hoverCurlPrev +=
+          (this.targetHoverCurlPrev - this.hoverCurlPrev) * hoverLerp;
+        if (
+          this.targetHoverCurlPrev === 0 &&
+          this.hoverCurlPrev < 0.003
+        ) {
+          this.hoverCurlPrev = 0;
+        }
+        this.applyHoverCurlDeformation(
+          'left',
+          this.hoverCurlPrev,
+          this.hoverYPrev
+        );
+        if (Math.abs(this.targetHoverCurlPrev - this.hoverCurlPrev) > 0.002) {
+          needsMoreFrames = true;
+        }
+      }
+    }
 
     const zoomDiff = this.targetZoom - this.zoom;
     const panXDiff = this.targetPanX - this.panX;
@@ -1538,6 +1754,7 @@ export class FlipbookScene {
     dom.removeEventListener('pointermove', this.handlePointerMove);
     dom.removeEventListener('pointerup', this.handlePointerUp);
     dom.removeEventListener('pointercancel', this.handlePointerUp);
+    dom.removeEventListener('pointerleave', this.handlePointerLeave);
     dom.removeEventListener('wheel', this.handleWheel);
 
     this.ambienceRig.dispose();

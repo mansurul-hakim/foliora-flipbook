@@ -719,11 +719,11 @@ export function applyRgssSharpTextShader(
         float paperMask = smoothstep( 0.55, 0.90, pageLuma );
         sharpCol = mix( sharpCol, pow( max( sharpCol, vec3( 0.0001 ) ), vec3( 1.0 + uInkDarken ) ), inkMask );
 
-        // Soft-knee paper lift preserves paper fiber micro-contrast instead of clipping highlights to flat 1.0
-        vec3 paperMicroDetail = ( rgssCenter.rgb - outerAvg.rgb ) * 0.45 * paperMask;
-        float softLift = clamp( uPaperBright, 0.0, 0.28 );
+        // Soft-knee paper lift preserves smooth matte paper tooth instead of clipping highlights to flat 1.0
+        vec3 paperMicroDetail = ( rgssCenter.rgb - outerAvg.rgb ) * 0.22 * paperMask;
+        float softLift = clamp( uPaperBright, 0.0, 0.26 );
         vec3 liftedPaper = 1.0 - ( 1.0 - sharpCol ) * ( 1.0 - softLift );
-        sharpCol = mix( sharpCol, clamp( liftedPaper + paperMicroDetail, 0.0, 0.97 ), paperMask );
+        sharpCol = mix( sharpCol, clamp( liftedPaper + paperMicroDetail, 0.0, 0.975 ), paperMask );
 
         diffuseColor *= vec4( sharpCol, rgssAvg.a );
       #endif`

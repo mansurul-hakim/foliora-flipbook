@@ -1576,6 +1576,71 @@ button {
   gap: 0.25rem;
 }
 
+.reader-pages-jump {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.reader-pages-jump .text-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.46rem 0.65rem;
+  font-size: 0.84rem;
+}
+
+.reader-pages-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.42rem;
+}
+
+.reader-page-tile {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 2.25rem;
+  border-radius: 9px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-soft);
+  color: var(--text-primary);
+  font-size: 0.82rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease,
+    color 150ms ease, transform 120ms ease;
+}
+
+.reader-page-tile:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-surface-elevated);
+  transform: translateY(-1px);
+}
+
+.reader-page-tile.active {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.reader-page-tile-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: 0.85;
+}
+
+.reader-page-tile.active .reader-page-tile-dot {
+  background: var(--accent-ink);
+}
+
 .ambience-mode-grid {
   display: flex;
   flex-direction: column;

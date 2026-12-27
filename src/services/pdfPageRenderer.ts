@@ -44,99 +44,65 @@ function getRealBookPaperCanvas(): HTMLCanvasElement {
   const ctx = canvas.getContext('2d');
   if (!ctx) return canvas;
 
-  const rand = seededRand(20260417);
+  const rand = seededRand(20260427);
 
-  // 1. Authentic uncoated archival cotton-rag book stock base
-  ctx.fillStyle = '#f5f1e7';
+  // 1. Clean natural uncoated offset book-paper base (smooth real novel stock, zero fabric grid)
+  ctx.fillStyle = '#f8f5ee';
   ctx.fillRect(0, 0, w, h);
 
-  // 2. Soft balanced cotton-pulp mottling (subtle natural paper life without cloudy patches)
-  for (let i = 0; i < 72; i++) {
+  // 2. Whisper-soft broad cellulose density clouds (gives living real paper feel without blotches)
+  for (let i = 0; i < 48; i++) {
     const cx = rand() * w;
     const cy = rand() * h;
-    const r = 85 + rand() * 200;
-    const warm = rand() > 0.45;
-    const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, r);
+    const r = 110 + rand() * 240;
+    const warm = rand() > 0.48;
+    const grad = ctx.createRadialGradient(cx, cy, 8, cx, cy, r);
     grad.addColorStop(
       0,
-      warm ? 'rgba(182, 162, 130, 0.042)' : 'rgba(255, 253, 248, 0.055)'
+      warm ? 'rgba(202, 188, 164, 0.026)' : 'rgba(255, 254, 251, 0.038)'
     );
     grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = grad;
     ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
   }
 
-  // 3. Laid archival book-paper ribs (fine horizontal laid lines + delicate vertical chain lines)
-  for (let y = 0; y < h; y += 4) {
-    const alpha = 0.026 + rand() * 0.024;
-    ctx.fillStyle =
-      y % 8 === 0
-        ? `rgba(132, 112, 84, ${alpha.toFixed(3)})`
-        : `rgba(255, 254, 250, ${(alpha * 1.05).toFixed(3)})`;
-    ctx.fillRect(0, y, w, 1.5);
-  }
-  for (let x = 24; x < w; x += 36) {
-    ctx.fillStyle = 'rgba(136, 116, 88, 0.022)';
-    ctx.fillRect(x, 0, 1, h);
-  }
-
-  // 4. Clustered 2x2 uncoated paper tooth/grain (stays tactile and visible even at 1x view!)
+  // 3. Fine isotropic uncoated matte book-paper tooth (true smooth pressed paper grain, NOT cloth weave)
   const img = ctx.getImageData(0, 0, w, h);
   const d = img.data;
-  for (let y = 0; y < h; y += 2) {
-    for (let x = 0; x < w; x += 2) {
-      const clusterGrain = (rand() - 0.5) * 14.5;
-      for (let dy = 0; dy < 2 && y + dy < h; dy++) {
-        for (let dx = 0; dx < 2 && x + dx < w; dx++) {
-          const idx = ((y + dy) * w + (x + dx)) * 4;
-          const micro = clusterGrain + (rand() - 0.5) * 4.2;
-          d[idx] = clamp(Math.round(d[idx] + micro), 0, 255);
-          d[idx + 1] = clamp(Math.round(d[idx + 1] + micro * 0.96), 0, 255);
-          d[idx + 2] = clamp(Math.round(d[idx + 2] + micro * 0.88), 0, 255);
-        }
-      }
-    }
+  for (let i = 0; i < d.length; i += 4) {
+    // Gaussian-like centered fine paper grain (sum of 2 uniform samples -> smooth matte cellulose tooth)
+    const gNoise = (rand() + rand() - 1.0) * 6.8;
+    d[i] = clamp(Math.round(d[i] + gNoise), 0, 255);
+    d[i + 1] = clamp(Math.round(d[i + 1] + gNoise * 0.97), 0, 255);
+    d[i + 2] = clamp(Math.round(d[i + 2] + gNoise * 0.92), 0, 255);
   }
   ctx.putImageData(img, 0, 0);
 
-  // 5. Delicate organic cotton/linen cellulose micro-fibers & archival flecks
-  ctx.lineWidth = 0.85;
-  for (let i = 0; i < 560; i++) {
+  // 4. Barely-there organic pale pulp micro-specks (authentic pressed wood-free book paper)
+  for (let i = 0; i < 95; i++) {
     const x = rand() * w;
     const y = rand() * h;
-    const len = 4 + rand() * 11;
-    const ang = rand() * Math.PI * 2;
-    ctx.strokeStyle =
-      rand() > 0.35
-        ? 'rgba(128, 108, 80, 0.14)'
-        : 'rgba(98, 80, 56, 0.18)';
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
-    ctx.stroke();
-  }
-
-  for (let i = 0; i < 140; i++) {
-    const x = rand() * w;
-    const y = rand() * h;
-    const r = 0.65 + rand() * 1.15;
-    ctx.fillStyle = 'rgba(116, 96, 70, 0.19)';
+    const r = 0.45 + rand() * 0.7;
+    ctx.fillStyle =
+      rand() > 0.4
+        ? 'rgba(176, 162, 138, 0.09)'
+        : 'rgba(154, 140, 118, 0.11)';
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // 6. Gentle warm archival edge patina around outer page margins
+  // 5. Delicate natural paper warmth along the extreme outer trim edge
   const edgeGrad = ctx.createRadialGradient(
     w * 0.5,
     h * 0.5,
-    w * 0.3,
+    w * 0.36,
     w * 0.5,
     h * 0.5,
-    w * 0.82
+    w * 0.88
   );
   edgeGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
-  edgeGrad.addColorStop(1, 'rgba(154, 128, 92, 0.125)');
+  edgeGrad.addColorStop(1, 'rgba(180, 162, 132, 0.065)');
   ctx.fillStyle = edgeGrad;
   ctx.fillRect(0, 0, w, h);
 

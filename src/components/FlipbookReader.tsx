@@ -7,6 +7,7 @@ import {
   Columns2,
   Flame,
   LampDesk,
+  LayoutGrid,
   ListTree,
   Moon,
   Pencil,
@@ -21,7 +22,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { savePreferences, updateBookMeta } from '../db/database';
 import { ambientAudio } from '../services/ambientAudio';
 import { googleDriveSync } from '../services/googleDriveSync';
@@ -39,6 +40,16 @@ import type {
   TocItem,
 } from '../types/book';
 import { clamp, generateId } from '../utils/format';
+
+function parsePageInput(raw: string): number {
+  const ascii = raw
+    .trim()
+    .replace(/[\u09E6-\u09EF]/g, (ch) => String(ch.charCodeAt(0) - 0x09e6))
+    .replace(/[\u0966-\u096F]/g, (ch) => String(ch.charCodeAt(0) - 0x0966))
+    .replace(/[\u0660-\u0669]/g, (ch) => String(ch.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, (ch) => String(ch.charCodeAt(0) - 0x06f0));
+  return parseInt(ascii, 10);
+}
 
 interface FlipbookReaderProps {
   book: BookRecord;
@@ -102,7 +113,9 @@ export function FlipbookReader({
   // Focus Mode auto-hide chrome state (hides all controls after 1.5s of mouse inactivity)
   const [isChromeIdle, setIsChromeIdle] = useState(false);
   const [isTocOpen, setIsTocOpen] = useState(false);
+  const [isPagesOpen, setIsPagesOpen] = useState(false);
   const [isAmbienceOpen, setIsAmbienceOpen] = useState(false);
+  const [pageJumpInput, setPageJumpInput] = useState('');
 
   // Real-time 3D Environment & Lighting Mode state
   const [lightingMode, setLightingMode] =
@@ -117,6 +130,21 @@ export function FlipbookReader({
   const [draftAuthor, setDraftAuthor] = useState(book.author);
   const [draftToc, setDraftToc] = useState<TocItem[]>(book.toc);
   const [isSavingMeta, setIsSavingMeta] = useState(false);
+
+  const tocPageMap = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const item of book.toc) {
+      if (!map.has(item.page)) {
+        map.set(item.page, item.title);
+      }
+    }
+    return map;
+  }, [book.toc]);
+
+  const pageNumbers = useMemo(
+    () => Array.from({ length: Math.max(1, readerState.pageCount) }, (_, i) => i + 1),
+    [readerState.pageCount]
+  );
 
   const callbacksRef = useRef({ onBookUpdated, onClose });
   useEffect(() => {
@@ -150,7 +178,8 @@ export function FlipbookReader({
   }, []);
 
   // Keep chrome visible while any drawer is open
-  const chromeDimmed = isChromeIdle && !isTocOpen && !isAmbienceOpen;
+  const chromeDimmed =
+    isChromeIdle && !isTocOpen && !isPagesOpen && !isAmbienceOpen;
 
   // Initialize PDF Session + Three.js 3D Flipbook Scene
   useEffect(() => {
@@ -253,6 +282,10 @@ export function FlipbookReader({
           setIsTocOpen(false);
           return;
         }
+        if (isPagesOpen) {
+          setIsPagesOpen(false);
+          return;
+        }
         if (isAmbienceOpen) {
           setIsAmbienceOpen(false);
           return;
@@ -274,7 +307,7 @@ export function FlipbookReader({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isTocOpen, isAmbienceOpen, wakeChrome]);
+  }, [isTocOpen, isPagesOpen, isAmbienceOpen, wakeChrome]);
 
   function handleSelectLightingMode(mode: LightingMode) {
     const preset = AMBIENCE_PRESETS.find((p) => p.id === mode);
@@ -435,12 +468,28 @@ export function FlipbookReader({
             className={`reader-mini-btn ${isTocOpen ? 'active' : ''}`}
             title="Table of Contents"
             onClick={() => {
+              setIsPagesOpen(false);
               setIsAmbienceOpen(false);
               setIsTocOpen((open) => !open);
             }}
           >
             <ListTree size={15} />
             <span className="reader-mini-label">Contents</span>
+          </button>
+
+          <button
+            id="btn-reader-pages"
+            type="button"
+            className={`reader-mini-btn ${isPagesOpen ? 'active' : ''}`}
+            title="Browse & Jump to Pages"
+            onClick={() => {
+              setIsTocOpen(false);
+              setIsAmbienceOpen(false);
+              setIsPagesOpen((open) => !open);
+            }}
+          >
+            <LayoutGrid size={14} />
+            <span className="reader-mini-label">Pages</span>
           </button>
         </div>
 
@@ -514,6 +563,7 @@ export function FlipbookReader({
         aria-label="Open Reading Ambience Modes"
         onClick={() => {
           setIsTocOpen(false);
+          setIsPagesOpen(false);
           setIsAmbienceOpen((open) => !open);
         }}
       >
@@ -770,6 +820,107 @@ export function FlipbookReader({
                 })}
               </nav>
             )}
+          </div>
+        </aside>
+      )}
+
+      {/* Left Slide-Out Pages Navigation Drawer */}
+      {isPagesOpen && (
+        <aside
+          id="reader-pages-drawer"
+          className="reader-drawer reader-drawer-left"
+          aria-label="Pages Navigation"
+        >
+          <div className="reader-drawer-header">
+            <div className="reader-drawer-header-copy">
+              <h2 className="reader-drawer-title">Pages</h2>
+              <span className="brand-meta">
+                {readerState.pageCount}{' '}
+                {readerState.pageCount === 1 ? 'page' : 'pages'} · {pageLabel}
+              </span>
+            </div>
+            <button
+              type="button"
+              className="reader-mini-btn"
+              aria-label="Close Pages panel"
+              onClick={() => setIsPagesOpen(false)}
+            >
+              <X size={15} />
+            </button>
+          </div>
+
+          <div className="reader-drawer-body">
+            <form
+              className="reader-pages-jump"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const parsed = parsePageInput(pageJumpInput);
+                if (!Number.isNaN(parsed)) {
+                  const target = clamp(parsed, 1, readerState.pageCount);
+                  sceneRef.current?.goToPage(target, true);
+                  setPageJumpInput('');
+                  if (window.innerWidth < 860) {
+                    setIsPagesOpen(false);
+                  }
+                }
+              }}
+            >
+              <input
+                id="input-jump-page"
+                type="text"
+                inputMode="numeric"
+                className="text-input"
+                placeholder={`Go to page (1–${readerState.pageCount})`}
+                aria-label="Go to page number"
+                value={pageJumpInput}
+                onChange={(e) => setPageJumpInput(e.target.value)}
+              />
+              <button
+                id="btn-jump-page"
+                type="submit"
+                className="btn btn-primary"
+                style={{ padding: '0.45rem 0.78rem', fontSize: '0.8rem' }}
+              >
+                Go
+              </button>
+            </form>
+
+            <nav className="reader-pages-grid" aria-label="All book pages">
+              {pageNumbers.map((pageNum) => {
+                const isActive =
+                  pageNum === readerState.currentPage ||
+                  pageNum === readerState.leftPage ||
+                  pageNum === readerState.rightPage;
+                const chapterTitle = tocPageMap.get(pageNum);
+                return (
+                  <button
+                    key={pageNum}
+                    type="button"
+                    className={`reader-page-tile ${isActive ? 'active' : ''}`}
+                    title={
+                      chapterTitle
+                        ? `Page ${pageNum} — ${chapterTitle}`
+                        : `Go to page ${pageNum}`
+                    }
+                    aria-current={isActive ? 'page' : undefined}
+                    onClick={() => {
+                      sceneRef.current?.goToPage(pageNum, true);
+                      if (window.innerWidth < 860) {
+                        setIsPagesOpen(false);
+                      }
+                    }}
+                  >
+                    <span>{pageNum}</span>
+                    {chapterTitle && (
+                      <span
+                        className="reader-page-tile-dot"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
           </div>
         </aside>
       )}

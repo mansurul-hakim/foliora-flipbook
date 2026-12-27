@@ -209,6 +209,140 @@ function createTeardropFlameGeometry(
 }
 
 /**
+ * Evaluates the uneven organic melted rim height offset around the candle top lip.
+ */
+function candleRimWave(theta: number): number {
+  const baseWave =
+    Math.sin(theta * 2 + 0.55) * 0.02 +
+    Math.cos(theta * 3 - 0.85) * 0.014 +
+    Math.sin(theta * 5 + 1.3) * 0.006;
+  // Two natural melted pour-notches on the visible sides
+  const d1 = Math.atan2(Math.sin(theta + 0.65), Math.cos(theta + 0.65));
+  const d2 = Math.atan2(Math.sin(theta - 1.95), Math.cos(theta - 1.95));
+  const notch =
+    -0.028 * Math.exp(-(d1 * d1) / 0.22) - 0.022 * Math.exp(-(d2 * d2) / 0.28);
+  return baseWave + notch;
+}
+
+/**
+ * Builds a single organic, meandering, variable-thickness melted wax rivulet that pours
+ * seamlessly off the uneven candle lip and swells into a glossy teardrop bead at its tip.
+ */
+function createOrganicWaxDripGeometry(
+  baseAngle: number,
+  length: number,
+  baseWidth: number,
+  wobblePhase: number,
+  pillarRadius: number,
+  startZ: number
+): THREE.BufferGeometry {
+  const lenSteps = 18;
+  const radSegs = 10;
+  const positions: number[] = [];
+  const indices: number[] = [];
+
+  for (let i = 0; i <= lenSteps; i++) {
+    const t = i / lenSteps;
+    const z = startZ - t * length;
+    const meander =
+      Math.sin(t * Math.PI * 1.55 + wobblePhase) * 0.068 * Math.pow(t, 0.85);
+    const angle = baseAngle + meander;
+
+    // Taper smoothly down the stream, then swell into a lush rounded droplet bead before closing
+    let profile = 0.82 - Math.sin(t * Math.PI * 0.78) * 0.24;
+    if (t < 0.14) {
+      // Wide melted lip transition at top
+      const k = 1 - t / 0.14;
+      profile += k * 0.45;
+    }
+    if (t > 0.72) {
+      // Heavy bulbous wax droplet tip
+      const u = (t - 0.72) / 0.28;
+      profile = 0.72 + Math.sin(u * Math.PI) * 0.78;
+      if (t >= 0.999) profile = 0.02;
+    }
+
+    const halfArcW = baseWidth * profile;
+    const thickness = baseWidth * 0.78 * profile;
+
+    const nx = Math.cos(angle);
+    const ny = Math.sin(angle);
+    const tx = -ny;
+    const ty = nx;
+    const cx = nx * (pillarRadius - 0.002);
+    const cy = ny * (pillarRadius - 0.002);
+
+    for (let j = 0; j <= radSegs; j++) {
+      const phi = (j / radSegs) * Math.PI * 2;
+      // Flatten inner side flush into pillar wall; round outer side like viscous liquid wax
+      const localOut = Math.cos(phi);
+      const localTan = Math.sin(phi);
+      const outOffset =
+        localOut > 0 ? localOut * thickness : localOut * thickness * 0.25;
+      const tanOffset = localTan * halfArcW;
+
+      positions.push(
+        cx + nx * outOffset + tx * tanOffset,
+        cy + ny * outOffset + ty * tanOffset,
+        z
+      );
+    }
+  }
+
+  const stride = radSegs + 1;
+  for (let i = 0; i < lenSteps; i++) {
+    for (let j = 0; j < radSegs; j++) {
+      const a = i * stride + j;
+      const b = a + 1;
+      const c = (i + 1) * stride + j;
+      const d = c + 1;
+      indices.push(a, c, b);
+      indices.push(b, c, d);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Builds a small organic solidified wax pool at the foot of the freestanding pillar candle
+ * (replaces the brass plate so the pure candle sits cleanly on the wooden desk).
+ */
+function createMeltedBaseWaxPuddleGeometry(
+  innerRadius: number
+): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  const pts = 40;
+  for (let i = 0; i <= pts; i++) {
+    const theta = (i / pts) * Math.PI * 2;
+    const r =
+      innerRadius +
+      0.026 +
+      Math.sin(theta * 3 + 0.7) * 0.014 +
+      Math.cos(theta * 5 - 0.4) * 0.008 +
+      Math.sin(theta * 2 - 1.2) * 0.011;
+    const x = Math.cos(theta) * r;
+    const y = Math.sin(theta) * r;
+    if (i === 0) shape.moveTo(x, y);
+    else shape.lineTo(x, y);
+  }
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.008,
+    bevelEnabled: true,
+    bevelSegments: 3,
+    steps: 1,
+    bevelSize: 0.009,
+    bevelThickness: 0.006,
+  });
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
  * Photorealistic Environment & Lighting Rig tuned for razor-sharp paper & ink contrast
  * across all 4 reading environments (Window Daylight, Home Lamp, Candlelight, Dark Room)
  * and 3 distinct theme personalities (Warm Wood = Dark, Ivory Studio = Medium, Bright Studio = Bright & Focused).
@@ -289,40 +423,36 @@ export class AmbienceRig {
     this.lampVignetteMesh.visible = false;
     this.scene.add(this.lampVignetteMesh);
 
-    // 2. Handcrafted Realistic 3D Beeswax Candle & Antique Brass Chamberstick Saucer
-    const brassMat = new THREE.MeshStandardMaterial({
-      color: 0xc59746,
-      roughness: 0.28,
-      metalness: 0.84,
-    });
-    const darkBrassMat = new THREE.MeshStandardMaterial({
-      color: 0x8e672b,
-      roughness: 0.36,
-      metalness: 0.8,
-    });
-
+    // 2. Pure Freestanding Hand-Poured Beeswax Candle with Lively Flowing Melted Wax (no brass plate!)
     const waxTex = createTranslucentWaxTexture();
     const waxMat = new THREE.MeshStandardMaterial({
       map: waxTex,
       color: 0xffffff,
-      roughness: 0.56,
+      roughness: 0.48,
       metalness: 0.02,
-      emissive: 0x8c4a12,
-      emissiveIntensity: 0.34,
+      emissive: 0x944f12,
+      emissiveIntensity: 0.36,
     });
     const meltedPoolMat = new THREE.MeshStandardMaterial({
       color: 0xffd78e,
-      roughness: 0.14,
-      metalness: 0.05,
-      emissive: 0xc96c18,
-      emissiveIntensity: 0.52,
+      roughness: 0.12,
+      metalness: 0.04,
+      emissive: 0xcf6e18,
+      emissiveIntensity: 0.56,
     });
     const dripMat = new THREE.MeshStandardMaterial({
-      color: 0xf6e2bc,
-      roughness: 0.42,
+      color: 0xfae7c4,
+      roughness: 0.22,
       metalness: 0.02,
-      emissive: 0x6e3a0c,
-      emissiveIntensity: 0.24,
+      emissive: 0x874810,
+      emissiveIntensity: 0.3,
+    });
+    const baseWaxMat = new THREE.MeshStandardMaterial({
+      color: 0xebd7b2,
+      roughness: 0.36,
+      metalness: 0.02,
+      emissive: 0x5c300a,
+      emissiveIntensity: 0.16,
     });
     const wickMat = new THREE.MeshStandardMaterial({
       color: 0x1a120d,
@@ -330,101 +460,96 @@ export class AmbienceRig {
     });
     const emberMat = new THREE.MeshBasicMaterial({ color: 0xff5a18 });
 
-    // Sculpted stepped antique brass chamberstick saucer (LatheGeometry around Y, rotated onto desk)
-    const saucerPts = [
-      new THREE.Vector2(0.0, 0.0),
-      new THREE.Vector2(0.24, 0.0),
-      new THREE.Vector2(0.25, 0.02),
-      new THREE.Vector2(0.28, 0.048),
-      new THREE.Vector2(0.31, 0.078),
-      new THREE.Vector2(0.30, 0.092),
-      new THREE.Vector2(0.282, 0.088),
-      new THREE.Vector2(0.245, 0.042),
-      new THREE.Vector2(0.185, 0.036),
-      new THREE.Vector2(0.17, 0.072),
-      new THREE.Vector2(0.155, 0.074),
-      new THREE.Vector2(0.145, 0.034),
-      new THREE.Vector2(0.0, 0.032),
-    ];
-    const saucerGeo = new THREE.LatheGeometry(saucerPts, 32);
-    const saucerMesh = new THREE.Mesh(saucerGeo, brassMat);
-    saucerMesh.rotation.x = Math.PI / 2;
-    saucerMesh.castShadow = true;
-    saucerMesh.receiveShadow = true;
+    // Small organic solidified melted-wax puddle right on the desk at the candle foot (no plate!)
+    const basePuddleGeo = createMeltedBaseWaxPuddleGeometry(0.148);
+    const basePuddleMesh = new THREE.Mesh(basePuddleGeo, baseWaxMat);
+    basePuddleMesh.position.z = 0.002;
+    basePuddleMesh.receiveShadow = true;
 
-    // Classic curved brass finger-ring handle attached to the saucer rim
-    const handleGeo = new THREE.TorusGeometry(0.078, 0.014, 12, 24);
-    const handleMesh = new THREE.Mesh(handleGeo, darkBrassMat);
-    handleMesh.position.set(-0.33, 0.0, 0.056);
-    handleMesh.rotation.y = Math.PI / 2;
-    handleMesh.rotation.x = 0.22;
-
-    // Hand-poured beeswax pillar with softly melted rounded rim & concave crater top
+    // Hand-poured beeswax pillar with organically sculpted uneven wavy melted top rim
     const pillarPts = [
-      new THREE.Vector2(0.0, 0.035),
-      new THREE.Vector2(0.148, 0.035),
-      new THREE.Vector2(0.146, 0.2),
-      new THREE.Vector2(0.141, 0.4),
-      new THREE.Vector2(0.136, 0.56),
-      new THREE.Vector2(0.128, 0.61),
-      new THREE.Vector2(0.112, 0.625),
-      new THREE.Vector2(0.095, 0.61),
-      new THREE.Vector2(0.075, 0.578),
-      new THREE.Vector2(0.0, 0.568),
+      new THREE.Vector2(0.0, 0.0),
+      new THREE.Vector2(0.15, 0.0),
+      new THREE.Vector2(0.148, 0.18),
+      new THREE.Vector2(0.144, 0.38),
+      new THREE.Vector2(0.139, 0.54),
+      new THREE.Vector2(0.133, 0.595),
+      new THREE.Vector2(0.118, 0.618),
+      new THREE.Vector2(0.098, 0.602),
+      new THREE.Vector2(0.074, 0.562),
+      new THREE.Vector2(0.0, 0.552),
     ];
-    const pillarGeo = new THREE.LatheGeometry(pillarPts, 30);
+    const pillarGeo = new THREE.LatheGeometry(pillarPts, 42);
+    pillarGeo.rotateX(Math.PI / 2);
+
+    // Sculpt the upper wax lip organically with natural uneven melting waves & pour notches
+    const pAttr = pillarGeo.attributes.position;
+    for (let i = 0; i < pAttr.count; i++) {
+      const vx = pAttr.getX(i);
+      const vy = pAttr.getY(i);
+      const vz = pAttr.getZ(i);
+      const r = Math.hypot(vx, vy);
+      if (vz > 0.42 && r > 0.04) {
+        const theta = Math.atan2(vy, vx);
+        const hBlend = Math.min(1, (vz - 0.42) / 0.14);
+        const rBlend = Math.min(1, (r - 0.04) / 0.07);
+        const wave = candleRimWave(theta);
+        pAttr.setZ(i, vz + wave * hBlend * rBlend);
+      }
+    }
+    pAttr.needsUpdate = true;
+    pillarGeo.computeVertexNormals();
+
     const pillarMesh = new THREE.Mesh(pillarGeo, waxMat);
-    pillarMesh.rotation.x = Math.PI / 2;
     pillarMesh.castShadow = true;
     pillarMesh.receiveShadow = true;
 
     // Glossy pool of glowing liquid wax resting inside the top crater
-    const waxPoolGeo = new THREE.CircleGeometry(0.095, 22);
+    const waxPoolGeo = new THREE.CircleGeometry(0.094, 24);
     const waxPoolMesh = new THREE.Mesh(waxPoolGeo, meltedPoolMat);
-    waxPoolMesh.position.z = 0.585;
+    waxPoolMesh.position.z = 0.572;
 
-    // Organic melted wax drips clinging naturally down the sides of the beeswax pillar
+    // Lively flowing organic melted wax rivulets pouring off the wavy lip down the pillar
     const dripDefs = [
-      { angle: 0.35, len: 0.22, rad: 0.015 },
-      { angle: 1.15, len: 0.14, rad: 0.012 },
-      { angle: 2.05, len: 0.27, rad: 0.016 },
-      { angle: 3.15, len: 0.16, rad: 0.013 },
-      { angle: 4.4, len: 0.2, rad: 0.014 },
-      { angle: 5.5, len: 0.11, rad: 0.011 },
+      { angle: -0.62, len: 0.34, width: 0.017, phase: 0.4 },
+      { angle: -0.32, len: 0.19, width: 0.013, phase: 2.1 },
+      { angle: 0.25, len: 0.28, width: 0.015, phase: 1.2 },
+      { angle: 0.92, len: 0.16, width: 0.012, phase: 3.5 },
+      { angle: 1.65, len: 0.31, width: 0.016, phase: 0.8 },
+      { angle: 2.28, len: 0.22, width: 0.014, phase: 4.1 },
+      { angle: -2.02, len: 0.37, width: 0.018, phase: 1.7 },
+      { angle: -1.38, len: 0.14, width: 0.012, phase: 2.8 },
     ];
-    const dripStemGeo = new THREE.CylinderGeometry(0.8, 1.0, 1.0, 10);
-    const dripDropGeo = new THREE.SphereGeometry(1.0, 12, 10);
     const dripGroup = new THREE.Group();
+    const dripGeos: THREE.BufferGeometry[] = [];
     for (const d of dripDefs) {
-      const r = 0.138;
-      const x = Math.cos(d.angle) * r;
-      const y = Math.sin(d.angle) * r;
-      const topZ = 0.595;
-
-      const stem = new THREE.Mesh(dripStemGeo, dripMat);
-      stem.scale.set(d.rad, d.len, d.rad);
-      stem.rotation.x = Math.PI / 2;
-      stem.position.set(x, y, topZ - d.len / 2);
-      dripGroup.add(stem);
-
-      const bead = new THREE.Mesh(dripDropGeo, dripMat);
-      bead.scale.set(d.rad * 1.18, d.rad * 1.18, d.rad * 1.45);
-      bead.position.set(x, y, topZ - d.len);
-      dripGroup.add(bead);
+      const startZ = 0.595 + candleRimWave(d.angle) * 0.9;
+      const dGeo = createOrganicWaxDripGeometry(
+        d.angle,
+        d.len,
+        d.width,
+        d.phase,
+        0.14,
+        startZ
+      );
+      dripGeos.push(dGeo);
+      const dripMesh = new THREE.Mesh(dGeo, dripMat);
+      dripMesh.castShadow = true;
+      dripGroup.add(dripMesh);
     }
 
     // Slightly curved braided charred wick + tiny glowing ember tip
     const wickCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0, 0, 0.578),
-      new THREE.Vector3(0.004, 0.002, 0.625),
-      new THREE.Vector3(0.014, 0.005, 0.662),
+      new THREE.Vector3(0, 0, 0.568),
+      new THREE.Vector3(0.004, 0.002, 0.615),
+      new THREE.Vector3(0.014, 0.005, 0.652),
     ]);
     const wickGeo = new THREE.TubeGeometry(wickCurve, 10, 0.0085, 8, false);
     const wickMesh = new THREE.Mesh(wickGeo, wickMat);
 
     const emberGeo = new THREE.SphereGeometry(0.011, 10, 8);
     const emberMesh = new THREE.Mesh(emberGeo, emberMat);
-    emberMesh.position.set(0.014, 0.005, 0.664);
+    emberMesh.position.set(0.014, 0.005, 0.654);
 
     // Multi-layered realistic teardrop flame (Blue combustion cup + Incandescent core + Luminous amber outer tongue)
     const flameOuterGeo = createTeardropFlameGeometry(0.062, 0.27, 20);
@@ -437,7 +562,7 @@ export class AmbienceRig {
     });
     this.flameOuterMesh = new THREE.Mesh(flameOuterGeo, flameOuterMat);
     this.flameOuterMesh.rotation.x = Math.PI / 2 - 0.36;
-    this.flameOuterMesh.position.set(0.012, 0.018, 0.65);
+    this.flameOuterMesh.position.set(0.012, 0.018, 0.642);
 
     const flameInnerGeo = createTeardropFlameGeometry(0.032, 0.16, 16);
     const flameInnerMat = new THREE.MeshBasicMaterial({
@@ -448,7 +573,7 @@ export class AmbienceRig {
     });
     this.flameInnerMesh = new THREE.Mesh(flameInnerGeo, flameInnerMat);
     this.flameInnerMesh.rotation.x = Math.PI / 2 - 0.36;
-    this.flameInnerMesh.position.set(0.012, 0.016, 0.662);
+    this.flameInnerMesh.position.set(0.012, 0.016, 0.654);
 
     const flameBlueGeo = createTeardropFlameGeometry(0.03, 0.058, 14);
     const flameBlueMat = new THREE.MeshBasicMaterial({
@@ -460,7 +585,7 @@ export class AmbienceRig {
     });
     this.flameBlueMesh = new THREE.Mesh(flameBlueGeo, flameBlueMat);
     this.flameBlueMesh.rotation.x = Math.PI / 2 - 0.34;
-    this.flameBlueMesh.position.set(0.012, 0.008, 0.644);
+    this.flameBlueMesh.position.set(0.012, 0.008, 0.636);
 
     const haloTex = createRadialGlowTexture(
       'rgba(255, 232, 174, 0.52)',
@@ -474,7 +599,7 @@ export class AmbienceRig {
       depthWrite: false,
     });
     this.flameHaloSprite = new THREE.Sprite(haloMat);
-    this.flameHaloSprite.position.set(0.012, 0.03, 0.77);
+    this.flameHaloSprite.position.set(0.012, 0.03, 0.76);
     this.flameHaloSprite.scale.set(1.12, 1.12, 1);
 
     const poolTex = createRadialGlowTexture(
@@ -497,8 +622,7 @@ export class AmbienceRig {
     this.candleLight.castShadow = false;
 
     this.candleGroup.add(
-      saucerMesh,
-      handleMesh,
+      basePuddleMesh,
       pillarMesh,
       waxPoolMesh,
       dripGroup,
@@ -533,20 +657,17 @@ export class AmbienceRig {
       lampVigTex,
       lampVigGeo,
       this.lampVignetteMat,
-      brassMat,
-      darkBrassMat,
       waxTex,
       waxMat,
       meltedPoolMat,
       dripMat,
+      baseWaxMat,
       wickMat,
       emberMat,
-      saucerGeo,
-      handleGeo,
+      basePuddleGeo,
       pillarGeo,
       waxPoolGeo,
-      dripStemGeo,
-      dripDropGeo,
+      ...dripGeos,
       wickGeo,
       emberGeo,
       flameOuterGeo,
@@ -577,12 +698,12 @@ export class AmbienceRig {
     this.roomLight = roomLight;
     this.theme = theme;
 
-    // Keep sculpted candle resting flush on the desk and cleanly framed beside the open book
+    // Place freestanding candle cleanly outside the left book board with generous wooden desk space
     if (layoutMode === 'single') {
-      this.candleGroup.position.set(-pageW * 0.56, 1.05, -0.41);
+      this.candleGroup.position.set(-pageW * 0.56, 1.08, -0.415);
       this.candleGroup.scale.setScalar(0.84);
     } else {
-      this.candleGroup.position.set(-pageW - 0.44, 0.42, -0.41);
+      this.candleGroup.position.set(-pageW - 0.56, 0.36, -0.415);
       this.candleGroup.scale.setScalar(0.96);
     }
 
