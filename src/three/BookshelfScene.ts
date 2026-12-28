@@ -627,7 +627,22 @@ export class BookshelfScene {
       this.booksGroup.add(entry.root);
     });
 
-    this.maxScrollY = Math.max(0, (totalRows - 2) * ROW_HEIGHT + 0.25);
+    // Compute exact vertical scroll limit from real camera viewport height so desktop & mobile
+    // can both scroll cleanly past the full bottom row, its wooden shelf plank, and base plinth!
+    const aspect = width / Math.max(height, 1);
+    const outerCabinetWidth = innerWidth + 1.56;
+    const vFovRad = THREE.MathUtils.degToRad(this.camera.fov);
+    const hFovRad = 2 * Math.atan(Math.tan(vFovRad / 2) * aspect);
+    const distZ = clamp(
+      (outerCabinetWidth * 0.5) / Math.tan(hFovRad / 2) + 1.18,
+      6.2,
+      12.8
+    );
+    const visibleHalfH = distZ * Math.tan(vFovRad / 2);
+    const bottomVisibleAtTop = -0.16 - visibleHalfH;
+    const targetBottomRevealY = bottomY - 0.52;
+
+    this.maxScrollY = Math.max(0, bottomVisibleAtTop - targetBottomRevealY);
     this.scrollY = clamp(this.scrollY, 0, this.maxScrollY);
     this.targetScrollY = clamp(this.targetScrollY, 0, this.maxScrollY);
     this.updateCameraFraming(width, height);

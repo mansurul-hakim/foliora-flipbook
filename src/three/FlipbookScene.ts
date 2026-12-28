@@ -52,10 +52,6 @@ function organicPageArch(u: number): number {
   return Math.sin(Math.pow(s, 0.64) * Math.PI) * 0.175 + 0.015;
 }
 
-function easeOutCubic(t: number): number {
-  return 1 - Math.pow(1 - t, 3);
-}
-
 /**
  * Builds a prominent sculpted, gently fanned 3D page-block geometry matching the exact
  * `organicPageArch(u)` profile of the resting pages, with crisp layered fore-edge fanning.
@@ -706,6 +702,15 @@ export class FlipbookScene {
     const curlStrength = Math.sin(clampedT * Math.PI);
     const pivotAngle = clampedT * Math.PI;
 
+    // Physical air-cushion settling wave right as the leaf approaches the opposite page stack
+    const landingProximity =
+      this.flipDirection === 'next'
+        ? clamp((clampedT - 0.62) / 0.38, 0, 1)
+        : clamp((0.38 - clampedT) / 0.38, 0, 1);
+    // Peaks smoothly as paper glides down onto trapped air, then kisses seamlessly to 0 at rest
+    const airCushionWave =
+      Math.sin(landingProximity * Math.PI) * (1 - landingProximity * 0.25);
+
     const frontPos = this.turningFrontGeo.attributes.position;
     const backPos = this.turningBackGeo.attributes.position;
     const cols = SHEET_SEG_X + 1;
@@ -714,21 +719,36 @@ export class FlipbookScene {
     for (let row = 0; row < rows; row++) {
       const vNorm = row / SHEET_SEG_Y;
       const y = (0.5 - vNorm) * this.pageH;
-      const cornerSkew = cornerBias * (vNorm - 0.5) * 0.32 * curlStrength;
+      const cornerSkew = cornerBias * (vNorm - 0.5) * 0.28 * curlStrength;
+      // Outer top/bottom corners settle last with a gentle ribbon-like breath
+      const edgeRipple = Math.sin(vNorm * Math.PI) * 0.65 + 0.35;
 
       for (let col = 0; col < cols; col++) {
         const u = col / SHEET_SEG_X;
         const idx = row * cols + col;
 
-        const flexLag = Math.pow(u, 1.35) * 0.44 * curlStrength;
+        // Progressive paper flexibility: spine settles first, outer edge trails gracefully on air cushion
+        const landingLag =
+          (this.flipDirection === 'next' ? 1 : -1) *
+          Math.pow(u, 1.55) *
+          0.22 *
+          airCushionWave;
+        const flexLag = Math.pow(u, 1.35) * 0.42 * curlStrength + landingLag;
         const angle = clamp(pivotAngle - flexLag - cornerSkew, 0, Math.PI);
         const radius = u * this.pageW;
 
         const x = Math.cos(angle) * radius;
+        // Soft trapped-air lift right beneath the descending paper sheet before it kisses the page stack
+        const cushionLift =
+          Math.sin(Math.pow(u, 0.78) * Math.PI) *
+          airCushionWave *
+          edgeRipple *
+          0.095;
         const liftArch =
-          Math.sin(angle) * radius * 0.86 +
-          organicPageArch(u) * (1 - curlStrength * 0.62) +
-          0.015;
+          Math.sin(angle) * radius * 0.84 +
+          organicPageArch(u) * (1 - curlStrength * 0.58) +
+          cushionLift +
+          0.012;
 
         const nx = Math.sin(angle);
         const nz = Math.cos(angle);
@@ -1718,8 +1738,13 @@ export class FlipbookScene {
 
     const ambienceAnimating = this.ambienceRig.update(now * 0.001);
 
-    // When only Candlelight flame is idling, render at smooth ~18fps instead of saturating 60fps
-    if (!isInteracting && ambienceAnimating && now - this.lastIdleCandleDraw < 55) {
+    // Throttle only idle Candlelight slightly for battery life; keep Window Daylight silky 60fps!
+    if (
+      !isInteracting &&
+      ambienceAnimating &&
+      this.lightingMode === 'candle' &&
+      now - this.lastIdleCandleDraw < 33
+    ) {
       this.rafId = requestAnimationFrame(this.tick);
       return;
     }
@@ -1796,19 +1821,20 @@ export class FlipbookScene {
 
     if (this.isFlipping && !this.isDraggingTurn) {
       const diff = this.turnTarget - this.turnProgress;
-      const speed = 2.45;
-      const step =
-        Math.sign(diff) *
-        Math.min(
-          Math.abs(diff),
-          dt * speed * (0.65 + easeOutCubic(1 - Math.abs(diff)) * 0.55)
-        );
+      const remaining = Math.abs(diff);
+      // Real aerodynamic page physics: graceful lift -> fluid mid-arc glide -> soft air-cushioned landing!
+      const arcFlow = Math.sin(clamp(remaining, 0, 1) * Math.PI * 0.88);
+      const cushionBrake = Math.pow(clamp(remaining / 0.36, 0, 1), 0.78);
+      const dynamicSpeed =
+        2.15 * (0.14 + 0.96 * arcFlow * (0.3 + 0.7 * cushionBrake));
+      const step = Math.sign(diff) * Math.min(remaining, dt * dynamicSpeed);
+
       this.turnProgress = clamp(this.turnProgress + step, 0, 1);
       this.turnVelocity = step / Math.max(dt, 0.001);
 
       this.updateTurningSheetGeometry(this.turnProgress, this.cornerBias);
 
-      if (Math.abs(this.turnTarget - this.turnProgress) > 0.004) {
+      if (Math.abs(this.turnTarget - this.turnProgress) > 0.0025) {
         needsMoreFrames = true;
       } else {
         const committed =

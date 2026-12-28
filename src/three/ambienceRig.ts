@@ -209,13 +209,15 @@ function createFrontWindowSunTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Generates an ultra-subtle dappled window-frame + garden leaf shadow veil that rests
- * gently near the upper margins of the desk & open book so Window Daylight feels alive
- * and real while keeping the reading text crisp and effortless to read.
+ * Generates an organic corner-anchored garden tree-branch shadow texture
+ * (pivoted naturally from the upper window corner like real foliage swaying outside
+ * a sunlit window rather than a flat sliding overlay).
  */
-function createFrontWindowFoliageShadowTexture(): THREE.CanvasTexture {
-  const w = 768;
-  const h = 768;
+function createWindowBranchShadowTexture(
+  side: 'left' | 'right'
+): THREE.CanvasTexture {
+  const w = 512;
+  const h = 512;
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
@@ -224,40 +226,39 @@ function createFrontWindowFoliageShadowTexture(): THREE.CanvasTexture {
   if (ctx) {
     ctx.clearRect(0, 0, w, h);
     ctx.save();
-    ctx.filter = 'blur(11px)';
+    ctx.filter = 'blur(9px)';
 
-    // Soft natural sunlit-shade cool-olive tint
-    ctx.fillStyle = 'rgba(32, 42, 30, 0.44)';
-    ctx.strokeStyle = 'rgba(32, 42, 30, 0.40)';
+    // Soft sunlit outdoor shade tint (cool natural leaf shadow)
+    ctx.fillStyle = 'rgba(34, 46, 32, 0.42)';
+    ctx.strokeStyle = 'rgba(34, 46, 32, 0.36)';
 
-    // Graceful upper-left and upper-right garden leaf shadows drifting in from the front window
-    drawSoftFoliageSprig(ctx, 18, 12, 0.52, 320, 5, 58);
-    drawSoftFoliageSprig(ctx, 12, 138, 0.34, 240, 4, 48);
-    drawSoftFoliageSprig(ctx, 752, 16, Math.PI - 0.54, 300, 5, 54);
-    drawSoftFoliageSprig(ctx, 756, 152, Math.PI - 0.32, 225, 4, 46);
-    // Soft distant lower-left leaf tip
-    drawSoftFoliageSprig(ctx, -10, 580, -0.32, 210, 4, 44);
+    if (side === 'left') {
+      // Main curving bough + delicate secondary twigs radiating from upper-left window corner (0, 0)
+      drawSoftFoliageSprig(ctx, 8, 8, 0.48, 390, 6, 54);
+      drawSoftFoliageSprig(ctx, 4, 58, 0.74, 310, 5, 48);
+      drawSoftFoliageSprig(ctx, 46, 4, 0.24, 320, 5, 44);
+    } else {
+      // Independent opposing garden branch radiating from upper-right window corner (w, 0)
+      drawSoftFoliageSprig(ctx, w - 8, 10, Math.PI - 0.52, 375, 6, 52);
+      drawSoftFoliageSprig(ctx, w - 6, 62, Math.PI - 0.78, 295, 5, 46);
+      drawSoftFoliageSprig(ctx, w - 48, 4, Math.PI - 0.25, 305, 5, 42);
+    }
 
-    // Subtle front-window mullion crossbar & top sash shadow framing the sunlit pool
-    ctx.fillStyle = 'rgba(36, 42, 36, 0.26)';
-    ctx.fillRect(0, h * 0.16, w, 14);
-    ctx.fillRect(w * 0.49, 0, 14, h * 0.38);
-
-    // Keep the main reading text area soft & open so reading remains effortless
-    ctx.globalCompositeOperation = 'destination-out';
-    ctx.filter = 'blur(28px)';
-    const clearCenter = ctx.createRadialGradient(
-      w * 0.5,
-      h * 0.58,
-      w * 0.1,
-      w * 0.5,
-      h * 0.56,
-      w * 0.44
+    // Softly feather the far tips so shadows dissolve naturally over the sunlit reading area
+    ctx.globalCompositeOperation = 'destination-in';
+    const fade = ctx.createRadialGradient(
+      side === 'left' ? 0 : w,
+      0,
+      40,
+      side === 'left' ? 0 : w,
+      0,
+      w * 0.96
     );
-    clearCenter.addColorStop(0, 'rgba(0, 0, 0, 0.84)');
-    clearCenter.addColorStop(0.62, 'rgba(0, 0, 0, 0.45)');
-    clearCenter.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = clearCenter;
+    fade.addColorStop(0, 'rgba(0, 0, 0, 1)');
+    fade.addColorStop(0.55, 'rgba(0, 0, 0, 0.68)');
+    fade.addColorStop(0.84, 'rgba(0, 0, 0, 0.22)');
+    fade.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = fade;
     ctx.fillRect(0, 0, w, h);
 
     ctx.restore();
@@ -525,8 +526,10 @@ export class AmbienceRig {
   private windowSunDeskMat: THREE.MeshBasicMaterial;
   private windowPageBeamMesh: THREE.Mesh;
   private windowPageBeamMat: THREE.MeshBasicMaterial;
-  private windowFoliageMesh: THREE.Mesh;
-  private windowFoliageMat: THREE.MeshBasicMaterial;
+  private windowBranchLeftPivot = new THREE.Group();
+  private windowBranchRightPivot = new THREE.Group();
+  private windowBranchLeftMat: THREE.MeshBasicMaterial;
+  private windowBranchRightMat: THREE.MeshBasicMaterial;
 
   private mode: LightingMode = 'room';
   private roomLight = 0.72;
@@ -534,7 +537,6 @@ export class AmbienceRig {
   private baseWindowDeskOpacity = 0.72;
   private baseWindowPageOpacity = 0.12;
   private baseWindowSpotIntensity = 0.78;
-  private lastWindowTick = 0;
   private disposables: Array<{ dispose: () => void }> = [];
 
   constructor(
@@ -827,18 +829,44 @@ export class AmbienceRig {
     this.windowPageBeamMesh.visible = false;
     this.scene.add(this.windowPageBeamMesh);
 
-    const foliageTex = createFrontWindowFoliageShadowTexture();
-    const foliageGeo = new THREE.PlaneGeometry(4.8, 3.15);
-    this.windowFoliageMat = new THREE.MeshBasicMaterial({
-      map: foliageTex,
+    // Dual independent corner-anchored garden branch shadow planes (pivoted like real trees outside a window!)
+    const leftBranchTex = createWindowBranchShadowTexture('left');
+    const leftBranchGeo = new THREE.PlaneGeometry(3.15, 2.75);
+    // Offset geometry so local origin (0, 0) sits right at the upper-left corner pivot!
+    leftBranchGeo.translate(3.15 / 2, -2.75 / 2, 0);
+    this.windowBranchLeftMat = new THREE.MeshBasicMaterial({
+      map: leftBranchTex,
       transparent: true,
-      opacity: 0.38,
+      opacity: 0.36,
       depthWrite: false,
     });
-    this.windowFoliageMesh = new THREE.Mesh(foliageGeo, this.windowFoliageMat);
-    this.windowFoliageMesh.position.set(0, 0.08, 0.29);
-    this.windowFoliageMesh.visible = false;
-    this.scene.add(this.windowFoliageMesh);
+    const leftBranchMesh = new THREE.Mesh(
+      leftBranchGeo,
+      this.windowBranchLeftMat
+    );
+    this.windowBranchLeftPivot.position.set(-2.45, 1.72, 0.29);
+    this.windowBranchLeftPivot.add(leftBranchMesh);
+    this.windowBranchLeftPivot.visible = false;
+    this.scene.add(this.windowBranchLeftPivot);
+
+    const rightBranchTex = createWindowBranchShadowTexture('right');
+    const rightBranchGeo = new THREE.PlaneGeometry(3.05, 2.65);
+    // Offset geometry so local origin (0, 0) sits right at the upper-right corner pivot!
+    rightBranchGeo.translate(-3.05 / 2, -2.65 / 2, 0);
+    this.windowBranchRightMat = new THREE.MeshBasicMaterial({
+      map: rightBranchTex,
+      transparent: true,
+      opacity: 0.32,
+      depthWrite: false,
+    });
+    const rightBranchMesh = new THREE.Mesh(
+      rightBranchGeo,
+      this.windowBranchRightMat
+    );
+    this.windowBranchRightPivot.position.set(2.45, 1.75, 0.295);
+    this.windowBranchRightPivot.add(rightBranchMesh);
+    this.windowBranchRightPivot.visible = false;
+    this.scene.add(this.windowBranchRightPivot);
 
     this.disposables.push(
       lampVigTex,
@@ -873,9 +901,12 @@ export class AmbienceRig {
       this.windowSunDeskMat,
       pageBeamGeo,
       this.windowPageBeamMat,
-      foliageTex,
-      foliageGeo,
-      this.windowFoliageMat
+      leftBranchTex,
+      leftBranchGeo,
+      this.windowBranchLeftMat,
+      rightBranchTex,
+      rightBranchGeo,
+      this.windowBranchRightMat
     );
   }
 
@@ -905,8 +936,15 @@ export class AmbienceRig {
     this.candleGroup.visible = mode === 'candle';
     this.windowSunDeskMesh.visible = mode === 'window';
     this.windowPageBeamMesh.visible = mode === 'window';
-    this.windowFoliageMesh.visible = mode === 'window';
+    this.windowBranchLeftPivot.visible = mode === 'window';
+    this.windowBranchRightPivot.visible = mode === 'window';
     this.lampVignetteMesh.visible = mode === 'lamp';
+
+    // Anchor branch pivots cleanly to outer book margins in both spread and single-page modes
+    const anchorX = layoutMode === 'single' ? pageW * 0.66 : pageW * 1.18;
+    const anchorY = pageH * 0.58;
+    this.windowBranchLeftPivot.position.set(-anchorX, anchorY, 0.29);
+    this.windowBranchRightPivot.position.set(anchorX, anchorY + 0.04, 0.295);
 
     if (mode === 'room') {
       // ROOM LIGHT: Clean, plain, even room lighting (exact brightness & crisp text, zero window spot patches!)
@@ -949,7 +987,7 @@ export class AmbienceRig {
 
       this.lampSpot.visible = false;
     } else if (mode === 'window') {
-      // WINDOW DAYLIGHT: Gentle front-window morning sun + softly animated dappled nature leaf shadows!
+      // WINDOW DAYLIGHT: Silky 60fps front-window morning sun + independently swaying corner garden leaf shadows!
       if (theme === 'warm-wooden') {
         this.scene.background = new THREE.Color(0x3a2719);
         this.deskMat.map = this.deskWoodTex;
@@ -958,7 +996,8 @@ export class AmbienceRig {
         this.ambientLight.groundColor.setHex(0x523924);
         this.baseWindowDeskOpacity = 0.72;
         this.baseWindowPageOpacity = 0.12;
-        this.windowFoliageMat.opacity = 0.4;
+        this.windowBranchLeftMat.opacity = 0.38;
+        this.windowBranchRightMat.opacity = 0.33;
       } else if (theme === 'ivory-studio') {
         this.scene.background = new THREE.Color(0xd2c4ae);
         this.deskMat.map = null;
@@ -967,7 +1006,8 @@ export class AmbienceRig {
         this.ambientLight.groundColor.setHex(0xb5a48c);
         this.baseWindowDeskOpacity = 0.8;
         this.baseWindowPageOpacity = 0.13;
-        this.windowFoliageMat.opacity = 0.35;
+        this.windowBranchLeftMat.opacity = 0.32;
+        this.windowBranchRightMat.opacity = 0.28;
       } else {
         this.scene.background = new THREE.Color(0xd3dce4);
         this.deskMat.map = null;
@@ -976,7 +1016,8 @@ export class AmbienceRig {
         this.ambientLight.groundColor.setHex(0xbec8d2);
         this.baseWindowDeskOpacity = 0.84;
         this.baseWindowPageOpacity = 0.12;
-        this.windowFoliageMat.opacity = 0.32;
+        this.windowBranchLeftMat.opacity = 0.28;
+        this.windowBranchRightMat.opacity = 0.24;
       }
       this.windowSunDeskMat.opacity = this.baseWindowDeskOpacity;
       this.windowPageBeamMat.opacity = this.baseWindowPageOpacity;
@@ -1168,47 +1209,52 @@ export class AmbienceRig {
     }
 
     if (this.mode === 'window') {
-      // Smooth ~20fps serene breeze sway on garden leaf shadows & soft morning cloud sunlight breathing
-      if (elapsedSec - this.lastWindowTick < 0.05) {
-        return true;
-      }
-      this.lastWindowTick = elapsedSec;
+      // Silky 60fps organic outdoor wind gusts: calm -> gentle breeze -> soft leaf flutter -> calm!
+      const gustEnvelope =
+        0.55 + 0.45 * Math.sin(elapsedSec * 0.23) * Math.cos(elapsedSec * 0.13 + 0.7);
 
-      const breezeX =
-        Math.sin(elapsedSec * 0.52) * 0.068 +
-        Math.sin(elapsedSec * 1.15 + 0.9) * 0.024;
-      const breezeY =
-        Math.cos(elapsedSec * 0.4 + 0.4) * 0.042 +
-        Math.sin(elapsedSec * 0.92) * 0.016;
-      const swayRot =
-        Math.sin(elapsedSec * 0.46 + 0.3) * 0.024 +
-        Math.cos(elapsedSec * 1.02) * 0.009;
+      // Left garden bough: slow primary sway + delicate twig flutter around its upper-left corner pivot
+      const leftRot =
+        (Math.sin(elapsedSec * 0.48) * 0.048 +
+          Math.sin(elapsedSec * 1.18 + 0.6) * 0.014 +
+          Math.cos(elapsedSec * 1.92) * 0.005) *
+        gustEnvelope;
+      const leftFlutter = 1 + Math.sin(elapsedSec * 1.45 + 0.4) * 0.012 * gustEnvelope;
+      this.windowBranchLeftPivot.rotation.z = leftRot;
+      this.windowBranchLeftPivot.scale.set(leftFlutter, 1 - (leftFlutter - 1) * 0.5, 1);
+
+      // Right garden bough: independent phase & frequency so branches sway organically, never robotically
+      const rightRot =
+        (Math.cos(elapsedSec * 0.41 + 1.4) * 0.044 +
+          Math.sin(elapsedSec * 1.04 + 2.1) * 0.013 +
+          Math.sin(elapsedSec * 1.78 + 0.9) * 0.004) *
+        gustEnvelope;
+      const rightFlutter = 1 + Math.cos(elapsedSec * 1.32 + 1.8) * 0.011 * gustEnvelope;
+      this.windowBranchRightPivot.rotation.z = rightRot;
+      this.windowBranchRightPivot.scale.set(rightFlutter, 1 - (rightFlutter - 1) * 0.5, 1);
+
+      // Smooth continuous morning sunlight shimmer & subtle sunlit breeze drift
+      const sunDriftX = Math.sin(elapsedSec * 0.28) * 0.055;
+      const sunDriftY = Math.cos(elapsedSec * 0.22 + 0.5) * 0.032;
       const sunBreath =
-        0.5 * Math.sin(elapsedSec * 0.32) +
-        0.3 * Math.cos(elapsedSec * 0.64 + 1.1) +
-        0.2 * Math.sin(elapsedSec * 0.18);
+        0.5 * Math.sin(elapsedSec * 0.34) +
+        0.3 * Math.cos(elapsedSec * 0.58 + 1.2) +
+        0.2 * Math.sin(elapsedSec * 0.17);
 
-      this.windowFoliageMesh.position.set(breezeX, 0.08 + breezeY, 0.29);
-      this.windowFoliageMesh.rotation.z = swayRot;
-
-      this.windowSunDeskMesh.position.set(
-        breezeX * 0.45,
-        0.85 + breezeY * 0.38,
-        -0.35
-      );
+      this.windowSunDeskMesh.position.set(sunDriftX, 0.85 + sunDriftY, -0.35);
       this.windowSunDeskMat.opacity =
-        this.baseWindowDeskOpacity * (0.94 + sunBreath * 0.08);
+        this.baseWindowDeskOpacity * (0.94 + sunBreath * 0.075);
 
       this.windowPageBeamMesh.position.set(
-        breezeX * 0.55,
-        0.12 + breezeY * 0.42,
+        sunDriftX * 0.7,
+        0.12 + sunDriftY * 0.7,
         0.28
       );
       this.windowPageBeamMat.opacity =
-        this.baseWindowPageOpacity * (0.92 + sunBreath * 0.12);
+        this.baseWindowPageOpacity * (0.92 + sunBreath * 0.11);
 
       this.lampSpot.intensity =
-        this.baseWindowSpotIntensity * (0.95 + sunBreath * 0.06);
+        this.baseWindowSpotIntensity * (0.95 + sunBreath * 0.055);
 
       return true;
     }
@@ -1224,7 +1270,8 @@ export class AmbienceRig {
     this.scene.remove(this.candleGroup);
     this.scene.remove(this.windowSunDeskMesh);
     this.scene.remove(this.windowPageBeamMesh);
-    this.scene.remove(this.windowFoliageMesh);
+    this.scene.remove(this.windowBranchLeftPivot);
+    this.scene.remove(this.windowBranchRightPivot);
     for (const item of this.disposables) {
       item.dispose();
     }

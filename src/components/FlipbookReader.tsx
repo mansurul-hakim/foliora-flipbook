@@ -57,7 +57,7 @@ interface PageThumbnailTileProps {
   session: PdfBookSession | null;
   pageNum: number;
   isActive: boolean;
-  chapterTitle?: string;
+  hasChapter?: boolean;
   onSelect: (pageNum: number) => void;
 }
 
@@ -65,66 +65,32 @@ function PageThumbnailTile({
   session,
   pageNum,
   isActive,
-  chapterTitle,
+  hasChapter,
   onSelect,
 }: PageThumbnailTileProps) {
-  const tileRef = useRef<HTMLButtonElement>(null);
   const [thumbUrl, setThumbUrl] = useState<string | null>(null);
   const cachedThumbUrl = session?.peekThumbnailUrl(pageNum) ?? null;
   const displayThumbUrl = thumbUrl ?? cachedThumbUrl;
 
   useEffect(() => {
-    if (!session || !tileRef.current || cachedThumbUrl) return;
-
+    if (!session || cachedThumbUrl) return;
     let cancelled = false;
-    let cancelPending: (() => void) | null = null;
-    let observer: IntersectionObserver | null = null;
 
-    const enqueueThumb = () => {
-      if (cancelled || cancelPending) return;
-      cancelPending = session.requestPageThumbnail(pageNum, 160, (url) => {
-        cancelPending = null;
-        if (!cancelled && url) setThumbUrl(url);
-      });
-    };
-
-    if (typeof IntersectionObserver !== 'undefined') {
-      observer = new IntersectionObserver(
-        (entries) => {
-          const visible = entries.some((e) => e.isIntersecting);
-          if (visible) {
-            enqueueThumb();
-          } else if (cancelPending) {
-            // Immediately cancel off-screen tiles before they consume GPU or PDF worker time
-            cancelPending();
-            cancelPending = null;
-          }
-        },
-        { rootMargin: '64px' }
-      );
-      observer.observe(tileRef.current);
-    } else {
-      enqueueThumb();
-    }
+    const cancelPending = session.requestPageThumbnail(pageNum, 150, (url) => {
+      if (!cancelled && url) setThumbUrl(url);
+    });
 
     return () => {
       cancelled = true;
-      cancelPending?.();
-      cancelPending = null;
-      observer?.disconnect();
+      cancelPending();
     };
   }, [session, pageNum, cachedThumbUrl]);
 
   return (
     <button
-      ref={tileRef}
       type="button"
       className={`reader-page-tile ${isActive ? 'active' : ''}`}
-      title={
-        chapterTitle
-          ? `Page ${pageNum} — ${chapterTitle}`
-          : `Go to page ${pageNum}`
-      }
+      aria-label={`Go to page ${pageNum}`}
       aria-current={isActive ? 'page' : undefined}
       onClick={() => onSelect(pageNum)}
     >
@@ -132,19 +98,143 @@ function PageThumbnailTile({
         {displayThumbUrl ? (
           <img
             src={displayThumbUrl}
-            alt={`Page ${pageNum} preview`}
-            loading="lazy"
+            alt={`Page ${pageNum}`}
             decoding="async"
           />
         ) : (
           <span className="reader-page-thumb-placeholder">{pageNum}</span>
         )}
-        {chapterTitle && (
+        {hasChapter && (
           <span className="reader-page-tile-dot" aria-hidden="true" />
         )}
       </span>
       <span className="reader-page-tile-label">Page {pageNum}</span>
     </button>
+  );
+}
+
+const VIRTUAL_ROW_HEIGHT = 204;
+
+interface VirtualizedPagesGridProps {
+  session: PdfBookSession | null;
+  pageCount: number;
+  currentPage: number;
+  leftPage: number | null;
+  rightPage: number | null;
+  tocPageSet: Set<number>;
+  onSelect: (pageNum: number) => void;
+}
+
+function VirtualizedPagesGrid({
+  session,
+  pageCount,
+  currentPage,
+  leftPage,
+  rightPage,
+  tocPageSet,
+  onSelect,
+}: VirtualizedPagesGridProps) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const pauseTimerRef = useRef<number | null>(null);
+  const [scrollTop, setScrollTop] = useState(() =>
+    Math.max(0, Math.floor((currentPage - 1) / 2) * VIRTUAL_ROW_HEIGHT - 80)
+  );
+  const [viewportH, setViewportH] = useState(540);
+
+  const totalRows = Math.max(1, Math.ceil(pageCount / 2));
+  const totalHeight = totalRows * VIRTUAL_ROW_HEIGHT;
+
+  // Measure drawer scroll container height and scroll gently to the active page on open
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+
+    const activeRow = Math.max(0, Math.floor((currentPage - 1) / 2));
+    const desiredTop = Math.max(0, activeRow * VIRTUAL_ROW_HEIGHT - 80);
+    el.scrollTop = desiredTop;
+
+    const ro = new ResizeObserver((entries) => {
+      const h = entries[0]?.contentRect.height ?? el.clientHeight;
+      if (h > 0) setViewportH(h);
+    });
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      if (pauseTimerRef.current !== null) {
+        window.clearTimeout(pauseTimerRef.current);
+      }
+      session?.setThumbnailsPaused(false);
+    };
+    // Run on drawer open / book pageCount change
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageCount, session]);
+
+  const handleScroll = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    setScrollTop(el.scrollTop);
+
+    // Pause background PDF thumbnail work while actively scrolling so 300-page drags stay 60fps
+    session?.setThumbnailsPaused(true);
+    if (pauseTimerRef.current !== null) {
+      window.clearTimeout(pauseTimerRef.current);
+    }
+    pauseTimerRef.current = window.setTimeout(() => {
+      pauseTimerRef.current = null;
+      session?.setThumbnailsPaused(false);
+    }, 110);
+  }, [session]);
+
+  const startRow = Math.max(0, Math.floor(scrollTop / VIRTUAL_ROW_HEIGHT) - 1);
+  const endRow = Math.min(
+    totalRows - 1,
+    Math.ceil((scrollTop + viewportH) / VIRTUAL_ROW_HEIGHT) + 1
+  );
+
+  const visiblePages: number[] = [];
+  for (let r = startRow; r <= endRow; r++) {
+    const p1 = r * 2 + 1;
+    const p2 = r * 2 + 2;
+    if (p1 <= pageCount) visiblePages.push(p1);
+    if (p2 <= pageCount) visiblePages.push(p2);
+  }
+
+  return (
+    <div
+      ref={scrollRef}
+      className="reader-pages-scroll"
+      onScroll={handleScroll}
+    >
+      <div
+        className="reader-pages-virtual-track"
+        style={{ height: `${totalHeight}px` }}
+      >
+        <nav
+          className="reader-pages-grid reader-pages-virtual-window"
+          aria-label="All book pages"
+          style={{
+            transform: `translateY(${startRow * VIRTUAL_ROW_HEIGHT}px)`,
+          }}
+        >
+          {visiblePages.map((pageNum) => {
+            const isActive =
+              pageNum === currentPage ||
+              pageNum === leftPage ||
+              pageNum === rightPage;
+            return (
+              <PageThumbnailTile
+                key={pageNum}
+                session={session}
+                pageNum={pageNum}
+                isActive={isActive}
+                hasChapter={tocPageSet.has(pageNum)}
+                onSelect={onSelect}
+              />
+            );
+          })}
+        </nav>
+      </div>
+    </div>
   );
 }
 
@@ -233,20 +323,13 @@ export function FlipbookReader({
   const [draftToc, setDraftToc] = useState<TocItem[]>(book.toc);
   const [isSavingMeta, setIsSavingMeta] = useState(false);
 
-  const tocPageMap = useMemo(() => {
-    const map = new Map<number, string>();
+  const tocPageSet = useMemo(() => {
+    const set = new Set<number>();
     for (const item of book.toc) {
-      if (!map.has(item.page)) {
-        map.set(item.page, item.title);
-      }
+      set.add(item.page);
     }
-    return map;
+    return set;
   }, [book.toc]);
-
-  const pageNumbers = useMemo(
-    () => Array.from({ length: Math.max(1, readerState.pageCount) }, (_, i) => i + 1),
-    [readerState.pageCount]
-  );
 
   const callbacksRef = useRef({ onBookUpdated, onClose });
   useEffect(() => {
@@ -965,7 +1048,7 @@ export function FlipbookReader({
             </button>
           </div>
 
-          <div className="reader-drawer-body">
+          <div className="reader-drawer-body reader-pages-body">
             <form
               className="reader-pages-jump"
               onSubmit={(e) => {
@@ -1001,30 +1084,20 @@ export function FlipbookReader({
               </button>
             </form>
 
-            <nav className="reader-pages-grid" aria-label="All book pages">
-              {pageNumbers.map((pageNum) => {
-                const isActive =
-                  pageNum === readerState.currentPage ||
-                  pageNum === readerState.leftPage ||
-                  pageNum === readerState.rightPage;
-                const chapterTitle = tocPageMap.get(pageNum);
-                return (
-                  <PageThumbnailTile
-                    key={pageNum}
-                    session={pdfSession}
-                    pageNum={pageNum}
-                    isActive={isActive}
-                    chapterTitle={chapterTitle}
-                    onSelect={(targetPage) => {
-                      sceneRef.current?.goToPage(targetPage, true);
-                      if (window.innerWidth < 860) {
-                        setIsPagesOpen(false);
-                      }
-                    }}
-                  />
-                );
-              })}
-            </nav>
+            <VirtualizedPagesGrid
+              session={pdfSession}
+              pageCount={readerState.pageCount}
+              currentPage={readerState.currentPage}
+              leftPage={readerState.leftPage}
+              rightPage={readerState.rightPage}
+              tocPageSet={tocPageSet}
+              onSelect={(targetPage) => {
+                sceneRef.current?.goToPage(targetPage, true);
+                if (window.innerWidth < 860) {
+                  setIsPagesOpen(false);
+                }
+              }}
+            />
           </div>
         </aside>
       )}

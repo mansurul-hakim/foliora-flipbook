@@ -1645,19 +1645,48 @@ button {
   font-size: 0.84rem;
 }
 
+.reader-pages-body {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.reader-pages-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 0.2rem;
+  overscroll-behavior: contain;
+}
+
+.reader-pages-virtual-track {
+  position: relative;
+  width: 100%;
+}
+
+.reader-pages-virtual-window {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+}
+
 .reader-pages-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.65rem;
+  gap: 10px;
 }
 
 .reader-page-tile {
   position: relative;
+  height: 194px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.34rem;
-  padding: 0.38rem;
+  justify-content: space-between;
+  gap: 0.3rem;
+  padding: 0.36rem;
   border-radius: 11px;
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface-soft);
@@ -1683,11 +1712,12 @@ button {
 .reader-page-thumb-frame {
   position: relative;
   width: 100%;
-  aspect-ratio: 0.72;
+  flex: 1 1 auto;
+  min-height: 0;
   border-radius: 6px;
   overflow: hidden;
-  background: #f6f3eb;
-  border: 1px solid rgba(0, 0, 0, 0.12);
+  background: #faf8f3;
+  border: 1px solid rgba(0, 0, 0, 0.11);
   display: flex;
   align-items: center;
   justify-content: center;

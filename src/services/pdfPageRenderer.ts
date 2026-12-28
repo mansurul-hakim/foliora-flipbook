@@ -46,88 +46,88 @@ function getRealBookPaperCanvas(): HTMLCanvasElement {
 
   const rand = seededRand(20260427);
 
-  // 1. Warm authentic uncoated cotton-rag book paper base (tactile real novel stock, zero fabric grid)
-  ctx.fillStyle = '#f5f0e4';
+  // 1. Fresh, luminous uncoated book-paper base (bright real paper feel, never dark or dingy)
+  ctx.fillStyle = '#fbf9f4';
   ctx.fillRect(0, 0, w, h);
 
-  // 2. Organic multi-scale cellulose density clouds (gives unmistakable living real-paper feel)
-  for (let i = 0; i < 72; i++) {
+  // 2. Whisper-soft organic cellulose density clouds (delicate real paper warmth without dark patches)
+  for (let i = 0; i < 64; i++) {
     const cx = rand() * w;
     const cy = rand() * h;
-    const r = 85 + rand() * 220;
-    const warm = rand() > 0.45;
-    const grad = ctx.createRadialGradient(cx, cy, 6, cx, cy, r);
+    const r = 90 + rand() * 220;
+    const warm = rand() > 0.52;
+    const grad = ctx.createRadialGradient(cx, cy, 8, cx, cy, r);
     grad.addColorStop(
       0,
-      warm ? 'rgba(192, 174, 144, 0.062)' : 'rgba(255, 253, 246, 0.065)'
+      warm ? 'rgba(206, 192, 168, 0.024)' : 'rgba(255, 255, 252, 0.05)'
     );
     grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = grad;
     ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
   }
 
-  // 3. Tactile 2x2-clustered matte uncoated book-paper tooth (survives 1x view as real paper grain, NOT cloth weave)
+  // 3. Delicate 2x2-clustered matte paper tooth (clean tactile real-paper surface without darkening)
   const img = ctx.getImageData(0, 0, w, h);
   const d = img.data;
   for (let y = 0; y < h; y += 2) {
     for (let x = 0; x < w; x += 2) {
-      const coarse = (rand() + rand() - 1.0) * 9.5;
+      const coarse = (rand() + rand() - 1.0) * 4.8;
       for (let dy = 0; dy < 2 && y + dy < h; dy++) {
         for (let dx = 0; dx < 2 && x + dx < w; dx++) {
           const idx = ((y + dy) * w + (x + dx)) * 4;
-          const fine = (rand() - 0.5) * 4.5;
+          const fine = (rand() - 0.5) * 2.6;
           const delta = coarse + fine;
           d[idx] = clamp(Math.round(d[idx] + delta), 0, 255);
-          d[idx + 1] = clamp(Math.round(d[idx + 1] + delta * 0.96), 0, 255);
-          d[idx + 2] = clamp(Math.round(d[idx + 2] + delta * 0.9), 0, 255);
+          d[idx + 1] = clamp(Math.round(d[idx + 1] + delta * 0.98), 0, 255);
+          d[idx + 2] = clamp(Math.round(d[idx + 2] + delta * 0.94), 0, 255);
         }
       }
     }
   }
   ctx.putImageData(img, 0, 0);
 
-  // 4. Delicate organic cellulose micro-fibers & tiny archival pulp specks (natural pressed paper, never cloth)
+  // 4. Barely-there organic pale cellulose fibers & micro-specks (authentic pressed white book paper)
   ctx.lineCap = 'round';
-  for (let i = 0; i < 140; i++) {
+  for (let i = 0; i < 90; i++) {
     const x = rand() * w;
     const y = rand() * h;
-    const len = 3 + rand() * 8;
+    const len = 3 + rand() * 7;
     const ang = rand() * Math.PI * 2;
     ctx.strokeStyle =
       rand() > 0.5
-        ? 'rgba(170, 152, 124, 0.11)'
-        : 'rgba(255, 252, 245, 0.16)';
-    ctx.lineWidth = 0.7 + rand() * 0.5;
+        ? 'rgba(186, 172, 148, 0.058)'
+        : 'rgba(255, 254, 250, 0.14)';
+    ctx.lineWidth = 0.65 + rand() * 0.4;
     ctx.beginPath();
     ctx.moveTo(x, y);
     ctx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
     ctx.stroke();
   }
 
-  for (let i = 0; i < 180; i++) {
+  for (let i = 0; i < 110; i++) {
     const x = rand() * w;
     const y = rand() * h;
-    const r = 0.5 + rand() * 0.85;
+    const r = 0.45 + rand() * 0.7;
     ctx.fillStyle =
-      rand() > 0.42
-        ? 'rgba(168, 150, 124, 0.14)'
-        : 'rgba(142, 124, 98, 0.15)';
+      rand() > 0.45
+        ? 'rgba(182, 168, 144, 0.07)'
+        : 'rgba(164, 150, 128, 0.075)';
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // 5. Gentle natural deckle-edge paper warmth along outer margins
+  // 5. Whisper-soft outer margin finish (keeps edges crisp & clean)
   const edgeGrad = ctx.createRadialGradient(
     w * 0.5,
     h * 0.5,
-    w * 0.34,
+    w * 0.38,
     w * 0.5,
     h * 0.5,
-    w * 0.86
+    w * 0.9
   );
   edgeGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
-  edgeGrad.addColorStop(1, 'rgba(174, 152, 118, 0.11)');
+  edgeGrad.addColorStop(1, 'rgba(188, 172, 146, 0.036)');
   ctx.fillStyle = edgeGrad;
   ctx.fillRect(0, 0, w, h);
 
@@ -185,9 +185,9 @@ function enhancePrintInkContrast(
 
 /**
  * Persistent PDF session renderer with:
- * - Authentic uncoated cotton-rag book paper texture composited via `multiply` (works on ALL PDFs!)
- * - Single-file PDF.js render serialization + CPU-only thumbnail rasterizer (100% WebGL crash-proof)
- * - Hardware anisotropic trilinear mipmaps with controlled sharp LOD bias (zero 1x thin-line maze aliasing!)
+ * - Luminous uncoated book paper texture composited via `multiply` (works on ALL PDFs!)
+ * - Priority-aware single-file PDF.js serialization (main 3D pages always preempt thumbnails)
+ * - Uniform CPU-only Blob-URL thumbnail pipeline with automatic cleanup for 300+ page PDFs
  */
 export class PdfBookSession {
   private loadingTask: PDFDocumentLoadingTask | null = null;
@@ -195,6 +195,7 @@ export class PdfBookSession {
   private cache = new Map<string, CacheEntry>();
   private inFlight = new Map<string, Promise<THREE.CanvasTexture | null>>();
   private pdfRenderLock: Promise<void> = Promise.resolve();
+  private highPriorityPending = 0;
   private thumbCache = new Map<number, string>();
   private thumbQueue: Array<{
     pageNum: number;
@@ -202,6 +203,7 @@ export class PdfBookSession {
     callbacks: Set<(url: string | null) => void>;
   }> = [];
   private thumbProcessing = false;
+  private thumbsPaused = false;
   private thumbCanvas: HTMLCanvasElement | null = null;
   private activeThumbRenderTask: { cancel?: () => void } | null = null;
   private maxCacheEntries: number;
@@ -284,12 +286,22 @@ export class PdfBookSession {
     const pending = this.inFlight.get(key);
     if (pending) return pending;
 
+    this.highPriorityPending++;
     const promise = this.renderPageInternal(pageNum, side, key);
     this.inFlight.set(key, promise);
     try {
       return await promise;
     } finally {
       this.inFlight.delete(key);
+      this.highPriorityPending = Math.max(0, this.highPriorityPending - 1);
+      if (
+        this.highPriorityPending === 0 &&
+        !this.thumbsPaused &&
+        !this.thumbProcessing &&
+        this.thumbQueue.length > 0
+      ) {
+        void this.processThumbQueue();
+      }
     }
   }
 
@@ -609,16 +621,35 @@ export class PdfBookSession {
     });
   }
 
-  private findCachedPageCanvas(pageNum: number): HTMLCanvasElement | null {
-    const sides: PageSide[] = ['right', 'left', 'single'];
-    for (const side of sides) {
-      const entry = this.cache.get(this.cacheKey(pageNum, side));
-      if (entry && entry.texture.image instanceof HTMLCanvasElement) {
-        const img = entry.texture.image;
-        if (img.width > 0 && img.height > 0) return img;
+  public setThumbnailsPaused(paused: boolean): void {
+    this.thumbsPaused = paused;
+    if (
+      !paused &&
+      !this.isDisposed &&
+      !this.thumbProcessing &&
+      this.highPriorityPending === 0 &&
+      this.thumbQueue.length > 0
+    ) {
+      void this.processThumbQueue();
+    }
+  }
+
+  private isPageInMainCache(pageNum: number): boolean {
+    return (
+      this.cache.has(this.cacheKey(pageNum, 'right')) ||
+      this.cache.has(this.cacheKey(pageNum, 'left')) ||
+      this.cache.has(this.cacheKey(pageNum, 'single'))
+    );
+  }
+
+  private revokeThumbUrl(url: string): void {
+    if (url.startsWith('blob:')) {
+      try {
+        URL.revokeObjectURL(url);
+      } catch {
+        // Ignore already-revoked URL
       }
     }
-    return null;
   }
 
   private async processThumbQueue(): Promise<void> {
@@ -626,7 +657,13 @@ export class PdfBookSession {
     this.thumbProcessing = true;
 
     try {
-      while (!this.isDisposed && this.pdf && this.thumbQueue.length > 0) {
+      while (
+        !this.isDisposed &&
+        this.pdf &&
+        !this.thumbsPaused &&
+        this.highPriorityPending === 0 &&
+        this.thumbQueue.length > 0
+      ) {
         const job = this.thumbQueue.shift();
         if (!job || job.callbacks.size === 0) continue;
 
@@ -636,100 +673,105 @@ export class PdfBookSession {
           continue;
         }
 
-        let dataUrl: string | null = null;
-
-        // Fast path: if this page is already rendered for the 3D reader, downscale on CPU in < 1ms!
-        const existingCanvas = this.findCachedPageCanvas(job.pageNum);
-        if (existingCanvas) {
+        // Uniform clean CPU-only PDF.js render for EVERY page -> identical crisp paper color across all thumbnails!
+        const thumbUrl = await this.runSerializedPdfWork(async () => {
+          if (
+            this.isDisposed ||
+            !this.pdf ||
+            this.thumbsPaused ||
+            job.callbacks.size === 0
+          ) {
+            return null;
+          }
           try {
+            const page = await this.pdf.getPage(job.pageNum);
+            if (this.isDisposed || job.callbacks.size === 0) return null;
+
+            const baseVp = page.getViewport({ scale: 1 });
+            const scale = clamp(
+              job.thumbWidth / Math.max(baseVp.width, 1),
+              0.14,
+              0.92
+            );
+            const viewport = page.getViewport({ scale });
+
             if (!this.thumbCanvas) {
               this.thumbCanvas = document.createElement('canvas');
             }
-            const ratio =
-              existingCanvas.height / Math.max(existingCanvas.width, 1);
-            const tw = Math.max(60, Math.round(job.thumbWidth));
-            const th = Math.max(80, Math.round(tw * ratio));
-            this.thumbCanvas.width = tw;
-            this.thumbCanvas.height = th;
-            const ctx = this.thumbCanvas.getContext('2d', {
+            const canvas = this.thumbCanvas;
+            canvas.width = Math.max(1, Math.round(viewport.width));
+            canvas.height = Math.max(1, Math.round(viewport.height));
+            const ctx = canvas.getContext('2d', {
               alpha: false,
               willReadFrequently: true,
             });
-            if (ctx) {
-              ctx.fillStyle = '#faf7f0';
-              ctx.fillRect(0, 0, tw, th);
-              ctx.drawImage(existingCanvas, 0, 0, tw, th);
-              dataUrl = this.thumbCanvas.toDataURL('image/jpeg', 0.78);
-            }
-          } catch {
-            dataUrl = null;
-          }
-        } else {
-          // Slow path: strictly serialized CPU-only PDF.js render (never touches GPU / D3D11!)
-          dataUrl = await this.runSerializedPdfWork(async () => {
-            if (this.isDisposed || !this.pdf || job.callbacks.size === 0) {
-              return null;
-            }
+            if (!ctx) return null;
+
+            ctx.fillStyle = '#faf8f3';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            const renderTask = page.render({
+              canvas,
+              canvasContext: ctx,
+              viewport,
+            });
+            this.activeThumbRenderTask = renderTask;
             try {
-              const page = await this.pdf.getPage(job.pageNum);
-              if (this.isDisposed || job.callbacks.size === 0) return null;
-
-              const baseVp = page.getViewport({ scale: 1 });
-              const scale = clamp(
-                job.thumbWidth / Math.max(baseVp.width, 1),
-                0.16,
-                1.0
-              );
-              const viewport = page.getViewport({ scale });
-
-              if (!this.thumbCanvas) {
-                this.thumbCanvas = document.createElement('canvas');
-              }
-              const canvas = this.thumbCanvas;
-              canvas.width = Math.max(1, Math.round(viewport.width));
-              canvas.height = Math.max(1, Math.round(viewport.height));
-              const ctx = canvas.getContext('2d', {
-                alpha: false,
-                willReadFrequently: true,
-              });
-              if (!ctx) return null;
-
-              ctx.fillStyle = '#faf7f0';
-              ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-              const renderTask = page.render({
-                canvas,
-                canvasContext: ctx,
-                viewport,
-              });
-              this.activeThumbRenderTask = renderTask;
-              try {
-                await renderTask.promise;
-              } finally {
-                this.activeThumbRenderTask = null;
-              }
-
-              if (this.isDisposed || job.callbacks.size === 0) return null;
-              return canvas.toDataURL('image/jpeg', 0.78);
-            } catch {
-              return null;
+              await renderTask.promise;
+            } finally {
+              this.activeThumbRenderTask = null;
             }
-          });
-        }
 
-        if (dataUrl && !this.isDisposed) {
-          this.thumbCache.set(job.pageNum, dataUrl);
-          while (this.thumbCache.size > 48) {
-            const oldest = this.thumbCache.keys().next().value;
-            if (oldest !== undefined) this.thumbCache.delete(oldest);
-            else break;
+            // Release PDF.js decoded page bitmaps safely inside the serialized lock when not held by the 3D spread
+            if (!this.isPageInMainCache(job.pageNum)) {
+              try {
+                page.cleanup();
+              } catch {
+                // Ignore cleanup edge case
+              }
+            }
+
+            if (this.isDisposed || job.callbacks.size === 0) return null;
+
+            const blob = await new Promise<Blob | null>((resolve) => {
+              canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.74);
+            });
+            if (!blob || this.isDisposed) return null;
+            return URL.createObjectURL(blob);
+          } catch {
+            return null;
           }
-          for (const cb of job.callbacks) cb(dataUrl);
+        });
+
+        if (thumbUrl && !this.isDisposed) {
+          const prev = this.thumbCache.get(job.pageNum);
+          if (prev && prev !== thumbUrl) {
+            this.revokeThumbUrl(prev);
+          }
+          this.thumbCache.set(job.pageNum, thumbUrl);
+          while (this.thumbCache.size > 80) {
+            const oldestKey = this.thumbCache.keys().next().value;
+            if (oldestKey !== undefined) {
+              const oldUrl = this.thumbCache.get(oldestKey);
+              this.thumbCache.delete(oldestKey);
+              if (oldUrl) this.revokeThumbUrl(oldUrl);
+            } else {
+              break;
+            }
+          }
+          for (const cb of job.callbacks) cb(thumbUrl);
+        } else if (thumbUrl && this.isDisposed) {
+          this.revokeThumbUrl(thumbUrl);
         }
 
-        // Gentle yield between thumbnails so the UI & WebGL stay silky smooth
-        if (!this.isDisposed && this.thumbQueue.length > 0) {
-          await new Promise<void>((r) => window.setTimeout(r, 28));
+        // Gentle yield between thumbnails so WebGL & UI scrolling stay silky smooth even on 300-page PDFs
+        if (
+          !this.isDisposed &&
+          !this.thumbsPaused &&
+          this.highPriorityPending === 0 &&
+          this.thumbQueue.length > 0
+        ) {
+          await new Promise<void>((r) => window.setTimeout(r, 20));
         }
       }
     } finally {
@@ -739,6 +781,7 @@ export class PdfBookSession {
 
   public async dispose(): Promise<void> {
     this.isDisposed = true;
+    this.thumbsPaused = true;
     this.thumbQueue.length = 0;
     try {
       this.activeThumbRenderTask?.cancel?.();
@@ -756,6 +799,9 @@ export class PdfBookSession {
     }
     this.cache.clear();
     this.inFlight.clear();
+    for (const url of this.thumbCache.values()) {
+      this.revokeThumbUrl(url);
+    }
     this.thumbCache.clear();
     this.pdf = null;
     if (this.loadingTask) {

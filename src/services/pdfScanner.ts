@@ -459,6 +459,35 @@ async function extractHeuristicToc(
       : 11;
   const headingThreshold = Math.max(medianFont * 1.28, medianFont + 2.6);
 
+function isGarbledLegacyHeading(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return true;
+  // Valid Unicode non-Latin scripts (Bengali, Devanagari, Arabic, CJK, Cyrillic, Greek) are never ASCII mojibake
+  if (/[\u0900-\u0DFF\u0600-\u06FF\u0400-\u04FF\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF]/.test(trimmed)) {
+    return false;
+  }
+  // Legacy Bijoy/Sutonny ASCII-encoded PDFs mix syntax punctuation (<, >, {, }, |, \, ?, ^, `, ~) inside words
+  const mojibakeSymbols = (trimmed.match(/[<>{}|\\^`~]/g) ?? []).length;
+  if (mojibakeSymbols >= 2) return true;
+  const weirdInternalPunct = (trimmed.match(/[A-Za-z][?"'\\|<>{}][A-Za-z]/g) ?? []).length;
+  if (weirdInternalPunct >= 1) return true;
+  // High ratio of non-alphanumeric symbol characters in an ASCII-only heading signals broken glyph mapping
+  const nonSpace = trimmed.replace(/\s+/g, '');
+  const symCount = (nonSpace.match(/[^A-Za-z0-9.,:;()'"&/\-–—]/g) ?? []).length;
+  if (nonSpace.length >= 6 && symCount / nonSpace.length > 0.16) return true;
+  // Mixed random camel/digit gibberish tokens (e.g. "ttElml", "qfuryInrr", "?II1{", "d0<|\El")
+  const tokens = trimmed.split(/\s+/);
+  let gibberishTokens = 0;
+  for (const tok of tokens) {
+    if (/[a-z][A-Z][a-z]/.test(tok) && !/^(Mc|Mac|iOS|iPhone|eBook|JavaScript|TypeScript|GitHub)/.test(tok)) {
+      gibberishTokens++;
+    } else if (/[A-Za-z]\d[A-Za-z]/.test(tok) || /\d[A-Za-z]{2,}\d/.test(tok)) {
+      gibberishTokens++;
+    }
+  }
+  return tokens.length >= 2 && gibberishTokens / tokens.length >= 0.4;
+}
+
   const headings: TocItem[] = [];
   for (const { page, lines } of pageTopLines) {
     if (page === 1 && numPages > 3) continue; // Page 1 is normally the cover
@@ -468,6 +497,7 @@ async function extractHeuristicToc(
       const text = line.text.trim();
       if (text.length < 2 || text.length > 95) continue;
       if (PURE_NUMBER_RE.test(text)) continue;
+      if (isGarbledLegacyHeading(text)) continue;
 
       const isExplicitChapter = CHAPTER_HEADING_RE.test(text);
       const isLargeHeading =
@@ -485,6 +515,7 @@ async function extractHeuristicToc(
           lines[i + 1].text.length >= 2 &&
           lines[i + 1].text.length <= 75 &&
           !PURE_NUMBER_RE.test(lines[i + 1].text) &&
+          !isGarbledLegacyHeading(lines[i + 1].text) &&
           lines[i + 1].fontSize >= medianFont * 1.05
         ) {
           combinedTitle = `${text}: ${lines[i + 1].text.trim()}`;
