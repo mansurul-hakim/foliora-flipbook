@@ -227,6 +227,7 @@ export class FlipbookScene {
   // Render loop (on-demand)
   private rafId: number | null = null;
   private lastFrameTime = 0;
+  private idleAnimationPaused = false;
   private isDisposed = false;
   private resizeObserver: ResizeObserver;
   private disposables: Array<{ dispose: () => void }> = [];
@@ -270,9 +271,9 @@ export class FlipbookScene {
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
       alpha: false,
-      powerPreference: 'high-performance',
+      powerPreference: 'default',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.setSize(width, height);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -1709,6 +1710,19 @@ export class FlipbookScene {
     });
   }
 
+  public setAnimationPaused(paused: boolean): void {
+    if (this.idleAnimationPaused === paused) return;
+    this.idleAnimationPaused = paused;
+    if (paused) {
+      if (this.rafId !== null && !this.isFlipping && !this.isDraggingTurn) {
+        cancelAnimationFrame(this.rafId);
+        this.rafId = null;
+      }
+    } else {
+      this.requestRender();
+    }
+  }
+
   private requestRender(): void {
     if (this.isDisposed || this.rafId !== null) return;
     this.lastFrameTime = performance.now();
@@ -1736,7 +1750,9 @@ export class FlipbookScene {
       Math.abs(this.targetPanX - this.panX) > 0.001 ||
       Math.abs(this.targetPanY - this.panY) > 0.001;
 
-    const ambienceAnimating = this.ambienceRig.update(now * 0.001);
+    const ambienceAnimating = this.idleAnimationPaused
+      ? false
+      : this.ambienceRig.update(now * 0.001);
 
     // Throttle only idle Candlelight slightly for battery life; keep Window Daylight silky 60fps!
     if (

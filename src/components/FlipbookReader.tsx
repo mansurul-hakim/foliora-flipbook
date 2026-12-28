@@ -76,7 +76,7 @@ function PageThumbnailTile({
     if (!session || cachedThumbUrl) return;
     let cancelled = false;
 
-    const cancelPending = session.requestPageThumbnail(pageNum, 150, (url) => {
+    const cancelPending = session.requestPageThumbnail(pageNum, 120, (url) => {
       if (!cancelled && url) setThumbUrl(url);
     });
 
@@ -439,6 +439,11 @@ export function FlipbookReader({
     // Re-initialize only if switching to a different book
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [book.id]);
+
+  // Pause idle 3D ambience loop while the Pages drawer is open so thumbnail scrolling has zero GPU contention
+  useEffect(() => {
+    sceneRef.current?.setAnimationPaused(isPagesOpen);
+  }, [isPagesOpen, isLoading]);
 
   // Persist reading progress (`lastPage`) to IndexedDB cleanly on page change
   useEffect(() => {

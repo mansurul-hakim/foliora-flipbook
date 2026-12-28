@@ -234,7 +234,11 @@ export class PdfBookSession {
       return { pageCount: 0, pageAspectRatio: 0.72 };
     }
 
-    this.loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(buffer) });
+    this.loadingTask = pdfjsLib.getDocument({
+      data: new Uint8Array(buffer),
+      isOffscreenCanvasSupported: false,
+      isImageDecoderSupported: false,
+    });
     this.pdf = await this.loadingTask.promise;
     this.pageCount = this.pdf.numPages;
 

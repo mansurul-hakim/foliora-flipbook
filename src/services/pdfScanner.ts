@@ -162,7 +162,11 @@ export async function renderPdfPageAsCover(
   targetWidth = 760
 ): Promise<{ coverBlob: Blob | null; coverAspectRatio: number }> {
   const buffer = await pdfBlob.arrayBuffer();
-  const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(buffer) });
+  const loadingTask = pdfjsLib.getDocument({
+    data: new Uint8Array(buffer),
+    isOffscreenCanvasSupported: false,
+    isImageDecoderSupported: false,
+  });
   const pdf = await loadingTask.promise;
   try {
     return await renderCoverThumbnail(pdf, pageNumber, targetWidth);
@@ -563,7 +567,11 @@ export async function scanPdfFile(
   });
 
   const buffer = await file.arrayBuffer();
-  const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(buffer) });
+  const loadingTask = pdfjsLib.getDocument({
+    data: new Uint8Array(buffer),
+    isOffscreenCanvasSupported: false,
+    isImageDecoderSupported: false,
+  });
   const pdf = await loadingTask.promise;
 
   try {
@@ -661,7 +669,11 @@ export async function renderPdfPageToCanvas(
   maxWidth = 760
 ): Promise<number> {
   const buffer = await pdfBlob.arrayBuffer();
-  const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(buffer) });
+  const loadingTask = pdfjsLib.getDocument({
+    data: new Uint8Array(buffer),
+    isOffscreenCanvasSupported: false,
+    isImageDecoderSupported: false,
+  });
   const pdf = await loadingTask.promise;
   try {
     const safePage = clamp(pageNumber, 1, pdf.numPages);

@@ -1451,9 +1451,7 @@ button {
   padding: 0 0.52rem;
   border-radius: 8px;
   border: 1px solid var(--border-subtle);
-  background: var(--bg-header);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: var(--modal-bg);
   color: var(--text-secondary);
   font-size: 0.73rem;
   font-weight: 500;
@@ -1465,7 +1463,7 @@ button {
 .reader-mini-btn.active {
   color: var(--accent);
   border-color: var(--border-strong);
-  background: var(--modal-bg);
+  background: var(--bg-surface-elevated);
 }
 
 .reader-mini-btn:disabled {
@@ -1480,8 +1478,7 @@ button {
   color: var(--text-primary);
   padding: 0.18rem 0.56rem;
   border-radius: 8px;
-  background: var(--bg-header);
-  backdrop-filter: blur(10px);
+  background: var(--modal-bg);
   border: 1px solid var(--border-subtle);
   max-width: 210px;
   overflow: hidden;
@@ -1500,9 +1497,7 @@ button {
   height: 34px;
   border-radius: 10px;
   border: 1px solid var(--border-strong);
-  background: var(--bg-header);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: var(--modal-bg);
   color: var(--accent);
   display: inline-flex;
   align-items: center;
@@ -1531,9 +1526,7 @@ button {
   gap: 0.45rem;
   padding: 0.26rem 0.48rem;
   border-radius: 11px;
-  background: var(--bg-header);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  background: var(--modal-bg);
   border: 1px solid var(--border-subtle);
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.26);
   width: min(390px, calc(100vw - 1.6rem));

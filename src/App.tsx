@@ -305,19 +305,21 @@ export function App() {
               </section>
             }
           >
-            <Bookshelf3D
-              books={filteredBooks}
-              theme={theme}
-              searchQuery={searchQuery}
-              resetSignal={shelfResetSignal}
-              onBookOpened={(book) => setReadingBook(book)}
-              onInspectBook={(book) => setInspectingBook(book)}
-              onDeleteBook={(book) => void handleDeleteBook(book)}
-              onUploadClick={() => {
-                setDroppedFile(null);
-                setIsUploadOpen(true);
-              }}
-            />
+            {!readingBook && (
+              <Bookshelf3D
+                books={filteredBooks}
+                theme={theme}
+                searchQuery={searchQuery}
+                resetSignal={shelfResetSignal}
+                onBookOpened={(book) => setReadingBook(book)}
+                onInspectBook={(book) => setInspectingBook(book)}
+                onDeleteBook={(book) => void handleDeleteBook(book)}
+                onUploadClick={() => {
+                  setDroppedFile(null);
+                  setIsUploadOpen(true);
+                }}
+              />
+            )}
           </Suspense>
         ) : (
           <BookshelfView
