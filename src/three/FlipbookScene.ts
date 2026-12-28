@@ -1262,7 +1262,7 @@ export class FlipbookScene {
 
     const candleMarginW =
       this.lightingMode === 'candle' && this.layoutMode === 'spread'
-        ? 0.88
+        ? 1.3
         : 0;
     const candleMarginH =
       this.lightingMode === 'candle' && this.layoutMode === 'single'
@@ -1287,12 +1287,12 @@ export class FlipbookScene {
 
   private applyCameraTransform(): void {
     const z = this.baseCamZ / this.zoom;
-    // Desktop Candlelight: keep book centered with candle snugly beside the left edge (zero huge left gap!)
+    // Desktop Candlelight: balanced book framing with clear wood gap so candle never slips under the cover
     const candleShiftX =
       this.lightingMode === 'candle' &&
       this.layoutMode === 'spread' &&
       this.zoom <= 1.05
-        ? -0.1
+        ? -0.28
         : 0;
     // Mobile Candlelight: keep candle higher and book lifted nicely upward
     const candleShiftY =

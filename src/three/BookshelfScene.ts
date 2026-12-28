@@ -284,15 +284,20 @@ export class BookshelfScene {
     this.camera.aspect = aspect;
 
     const cols = this.computeColumns(width);
-    const shelfContentWidth = cols * 1.9 + 1.55;
+    const colSpacing = 1.9;
+    const innerWidth = cols * colSpacing + 0.88;
+    // Include left & right wooden side frames, pilasters, cornice overhang, and subtle breathing room
+    const outerCabinetWidth = innerWidth + 1.56;
     const vFovRad = THREE.MathUtils.degToRad(this.camera.fov);
     const hFovRad = 2 * Math.atan(Math.tan(vFovRad / 2) * aspect);
 
-    const distForWidth = (shelfContentWidth * 0.54) / Math.tan(hFovRad / 2);
-    const distZ = clamp(distForWidth, 5.4, 9.8);
+    // Add +1.18 depth offset so the protruding front cabinet pillars & crown stay 100% un-cropped!
+    const distForWidth =
+      (outerCabinetWidth * 0.5) / Math.tan(hFovRad / 2) + 1.18;
+    const distZ = clamp(distForWidth, 6.2, 12.8);
 
-    this.camera.position.set(0, -this.scrollY + 0.16, distZ);
-    this.camera.lookAt(0, -this.scrollY - 0.18, 0);
+    this.camera.position.set(0, -this.scrollY + 0.14, distZ);
+    this.camera.lookAt(0, -this.scrollY - 0.16, 0);
     this.camera.updateProjectionMatrix();
   }
 
@@ -441,9 +446,9 @@ export class BookshelfScene {
     const height = Math.max(this.container.clientHeight, 360);
     this.booksPerRow = this.computeColumns(width);
 
-    const colSpacing = 1.96;
-    const innerWidth = this.booksPerRow * colSpacing + 1.0;
-    const frameThickness = 0.28;
+    const colSpacing = 1.9;
+    const innerWidth = this.booksPerRow * colSpacing + 0.88;
+    const frameThickness = 0.34;
     const totalRows = Math.max(2, Math.ceil(this.books.length / this.booksPerRow));
 
     const topY = 1.56;
@@ -465,16 +470,16 @@ export class BookshelfScene {
     backMesh.receiveShadow = true;
     this.shelfGroup.add(backMesh);
 
-    // Sculpted side cabinet pillars with front pilaster trim
+    // Sculpted side cabinet pillars with clearly visible front pilaster trim
     const sideGeo = new THREE.BoxGeometry(
       frameThickness,
       totalCabinetHeight + 0.35,
-      SHELF_DEPTH + 0.22
+      SHELF_DEPTH + 0.24
     );
     const pilasterGeo = new THREE.BoxGeometry(
-      0.08,
+      0.11,
       totalCabinetHeight + 0.35,
-      0.08
+      0.1
     );
 
     const leftSide = new THREE.Mesh(sideGeo, this.woodMat);

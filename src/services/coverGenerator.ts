@@ -1,13 +1,60 @@
 /**
- * Modern Editorial Book Cover Generator.
- * Produces crisp, bookstore-grade, highly readable 768x1080 covers across curated
- * contemporary design styles (supporting English, Bengali, and all Unicode scripts).
+ * International Publishing-Standard Book Cover Generator.
+ * Produces lightweight (~20-35 KB WebP), unique, bookstore-grade 720x1020 covers
+ * across 10 classic & contemporary international design archetypes with dynamic
+ * procedural color variation per seed (supporting English, Bengali & all Unicode scripts).
  */
 
-interface ModernCoverTheme {
-  name: string;
+interface BasePalette {
+  h: number; // Primary hue (0-360)
+  s: number; // Primary saturation (0-100)
+  l: number; // Primary lightness (0-100)
+  accentH: number;
+  accentS: number;
+  accentL: number;
+  lightPaper: string;
+  darkInk: string;
+}
+
+const INTERNATIONAL_PALETTES: BasePalette[] = [
+  // Penguin Orange & Charcoal
+  { h: 20, s: 76, l: 46, accentH: 40, accentS: 38, accentL: 92, lightPaper: '#faf5eb', darkInk: '#1c1815' },
+  // Nordic Pine & Antique Gold
+  { h: 168, s: 40, l: 20, accentH: 36, accentS: 64, accentL: 62, lightPaper: '#f6f1e6', darkInk: '#142622' },
+  // Midnight Oxford Navy & Warm Brass
+  { h: 222, s: 46, l: 20, accentH: 38, accentS: 68, accentL: 64, lightPaper: '#f5f3ec', darkInk: '#151d33' },
+  // Bordeaux Wine & Champagne
+  { h: 345, s: 48, l: 26, accentH: 39, accentS: 62, accentL: 68, lightPaper: '#faf4ec', darkInk: '#2a1017' },
+  // Fitzcarraldo Klein Cobalt & Cream
+  { h: 215, s: 68, l: 38, accentH: 44, accentS: 78, accentL: 68, lightPaper: '#f7f8fb', darkInk: '#11223d' },
+  // Tuscan Terracotta & Sand
+  { h: 14, s: 54, l: 41, accentH: 38, accentS: 74, accentL: 72, lightPaper: '#faf3e8', darkInk: '#2c1711' },
+  // Sage Botanical & Ochre
+  { h: 142, s: 20, l: 34, accentH: 38, accentS: 62, accentL: 66, lightPaper: '#f7f4eb', darkInk: '#1e2b21' },
+  // Prussian Teal & Coral
+  { h: 194, s: 54, l: 26, accentH: 14, accentS: 74, accentL: 62, lightPaper: '#f4f7f8', darkInk: '#11242b' },
+  // Royal Plum & Rose Gold
+  { h: 288, s: 34, l: 24, accentH: 24, accentS: 62, accentL: 70, lightPaper: '#faf5f7', darkInk: '#241428' },
+  // Espresso Leather & Amber
+  { h: 24, s: 38, l: 20, accentH: 36, accentS: 68, accentL: 60, lightPaper: '#f7efe3', darkInk: '#24170e' },
+  // Bauhaus Mustard Ochre & Slate
+  { h: 36, s: 62, l: 44, accentH: 212, accentS: 36, accentL: 22, lightPaper: '#fcf8ef', darkInk: '#1c1a16' },
+  // Forest Emerald & Soft Ivory
+  { h: 152, s: 46, l: 22, accentH: 42, accentS: 56, accentL: 74, lightPaper: '#f5f4ec', darkInk: '#12261c' },
+  // Dusty Slate Indigo & Copper
+  { h: 234, s: 26, l: 30, accentH: 22, accentS: 64, accentL: 60, lightPaper: '#f5f5f9', darkInk: '#1b1d2b' },
+  // Crimson Editorial & Ivory
+  { h: 356, s: 62, l: 38, accentH: 42, accentS: 55, accentL: 80, lightPaper: '#fbf6f0', darkInk: '#291214' },
+  // Olive Monograph & Burnt Sienna
+  { h: 76, s: 24, l: 30, accentH: 18, accentS: 66, accentL: 58, lightPaper: '#f7f6ee', darkInk: '#212416' },
+  // Charcoal Modernist & Vermilion
+  { h: 218, s: 14, l: 18, accentH: 8, accentS: 78, accentL: 56, lightPaper: '#f6f5f2', darkInk: '#17191d' },
+];
+
+interface ResolvedPalette {
   bg: string;
   bg2: string;
+  bgSoft: string;
   panel: string;
   accent: string;
   accentSoft: string;
@@ -15,88 +62,14 @@ interface ModernCoverTheme {
   inkOnPanel: string;
 }
 
-const MODERN_THEMES: ModernCoverTheme[] = [
-  {
-    name: 'Nordic Pine',
-    bg: '#1c3b36',
-    bg2: '#132a26',
-    panel: '#f6f1e6',
-    accent: '#d9a45b',
-    accentSoft: 'rgba(217, 164, 91, 0.28)',
-    inkOnBg: '#f8f3e8',
-    inkOnPanel: '#162824',
-  },
-  {
-    name: 'Terracotta Clay',
-    bg: '#9e4730',
-    bg2: '#7a3320',
-    panel: '#faf4ea',
-    accent: '#f0c47a',
-    accentSoft: 'rgba(240, 196, 122, 0.28)',
-    inkOnBg: '#fdf7ee',
-    inkOnPanel: '#2b1812',
-  },
-  {
-    name: 'Midnight Folio',
-    bg: '#1b2845',
-    bg2: '#111a2e',
-    panel: '#f5f2eb',
-    accent: '#e0b263',
-    accentSoft: 'rgba(224, 178, 99, 0.26)',
-    inkOnBg: '#f7f4ec',
-    inkOnPanel: '#161f36',
-  },
-  {
-    name: 'Sage Editorial',
-    bg: '#4b6352',
-    bg2: '#374b3d',
-    panel: '#f7f4ec',
-    accent: '#e2b872',
-    accentSoft: 'rgba(226, 184, 114, 0.30)',
-    inkOnBg: '#f8f5ed',
-    inkOnPanel: '#1f2b22',
-  },
-  {
-    name: 'Bordeaux Velvet',
-    bg: '#5e2130',
-    bg2: '#421520',
-    panel: '#faf4ec',
-    accent: '#dfb06d',
-    accentSoft: 'rgba(223, 176, 109, 0.28)',
-    inkOnBg: '#fcf6ee',
-    inkOnPanel: '#2d1118',
-  },
-  {
-    name: 'Cobalt Modern',
-    bg: '#244b7a',
-    bg2: '#183559',
-    panel: '#f6f8fb',
-    accent: '#f0b868',
-    accentSoft: 'rgba(240, 184, 104, 0.28)',
-    inkOnBg: '#f7f9fc',
-    inkOnPanel: '#14263e',
-  },
-  {
-    name: 'Warm Espresso',
-    bg: '#3f2a1d',
-    bg2: '#2a1b12',
-    panel: '#f7f0e4',
-    accent: '#d89f54',
-    accentSoft: 'rgba(216, 159, 84, 0.28)',
-    inkOnBg: '#faf3e6',
-    inkOnPanel: '#25170e',
-  },
-  {
-    name: 'Ochre Sun',
-    bg: '#b57b2e',
-    bg2: '#8d5d1e',
-    panel: '#fcf8f0',
-    accent: '#233447',
-    accentSoft: 'rgba(35, 52, 71, 0.22)',
-    inkOnBg: '#fffaf0',
-    inkOnPanel: '#1e1914',
-  },
-];
+function hsl(h: number, s: number, l: number, alpha = 1): string {
+  const hh = ((h % 360) + 360) % 360;
+  const ss = Math.max(8, Math.min(92, Math.round(s)));
+  const ll = Math.max(10, Math.min(92, Math.round(l)));
+  return alpha < 1
+    ? `hsla(${Math.round(hh)}, ${ss}%, ${ll}%, ${alpha})`
+    : `hsl(${Math.round(hh)}, ${ss}%, ${ll}%)`;
+}
 
 function hashSeed(input: string): number {
   let h = 2166136261;
@@ -105,6 +78,44 @@ function hashSeed(input: string): number {
     h = Math.imul(h, 16777619);
   }
   return h >>> 0;
+}
+
+function makeRng(seed: number): () => number {
+  let s = seed | 0;
+  return () => {
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Resolves a unique harmonized international color palette from any seed,
+ * subtly drifting hue/saturation/lightness so no two covers look identical.
+ */
+function resolveUniquePalette(seed: number, rng: () => number): ResolvedPalette {
+  const base =
+    INTERNATIONAL_PALETTES[Math.abs(seed) % INTERNATIONAL_PALETTES.length];
+  const hueShift = (rng() - 0.5) * 18;
+  const satShift = (rng() - 0.5) * 10;
+  const lightShift = (rng() - 0.5) * 7;
+
+  const h = base.h + hueShift;
+  const s = base.s + satShift;
+  const l = base.l + lightShift;
+  const ah = base.accentH + hueShift * 0.6;
+
+  return {
+    bg: hsl(h, s, l),
+    bg2: hsl(h + 4, s + 4, Math.max(10, l - 9)),
+    bgSoft: hsl(h, Math.max(10, s - 12), Math.min(86, l + 14), 0.24),
+    panel: base.lightPaper,
+    accent: hsl(ah, base.accentS, base.accentL),
+    accentSoft: hsl(ah, base.accentS, base.accentL, 0.26),
+    inkOnBg: '#f9f5ec',
+    inkOnPanel: base.darkInk,
+  };
 }
 
 function wrapCoverLines(
@@ -120,365 +131,650 @@ function wrapCoverLines(
 
   for (const word of words) {
     const candidate = current ? `${current} ${word}` : word;
-    if (ctx.measureText(candidate).width > maxWidth && current) {
+    if (ctx.measureText(candidate).width <= maxWidth || !current) {
+      current = candidate;
+    } else {
       lines.push(current);
       current = word;
-      if (lines.length === maxLines - 1) break;
-    } else {
-      current = candidate;
+      if (lines.length >= maxLines - 1) break;
     }
   }
-  if (current) lines.push(current);
-
-  // Add ellipsis if any words remain unplaced
-  const usedWords = lines.join(' ').split(/\s+/).length;
-  if (usedWords < words.length && lines.length > 0) {
-    const lastIdx = lines.length - 1;
-    let tail = lines[lastIdx];
-    while (tail.length > 2 && ctx.measureText(`${tail}…`).width > maxWidth) {
-      tail = tail.slice(0, -1).trim();
-    }
-    lines[lastIdx] = `${tail}…`;
+  if (current && lines.length < maxLines) {
+    lines.push(current);
   }
-
-  return lines.slice(0, maxLines);
+  return lines;
 }
 
-function drawSmartTitle(
+function drawFittedTitle(
   ctx: CanvasRenderingContext2D,
   title: string,
   x: number,
-  centerY: number,
+  y: number,
   maxWidth: number,
+  align: CanvasTextAlign,
   color: string,
-  align: CanvasTextAlign = 'center',
-  maxLines = 4
-): { bottomY: number } {
-  const len = title.trim().length;
-  let fontSize = len <= 14 ? 86 : len <= 26 ? 72 : len <= 44 ? 60 : 50;
+  opts?: {
+    maxFont?: number;
+    minFont?: number;
+    maxLines?: number;
+    weight?: number;
+    family?: 'serif' | 'sans';
+  }
+): number {
+  const maxFont = opts?.maxFont ?? 64;
+  const minFont = opts?.minFont ?? 32;
+  const maxLines = opts?.maxLines ?? 4;
+  const weight = opts?.weight ?? 700;
+  const fontFamily =
+    opts?.family === 'sans'
+      ? '"Inter", "Noto Sans Bengali", system-ui, sans-serif'
+      : '"Cormorant Garamond", "Noto Serif Bengali", Georgia, serif';
 
-  ctx.textAlign = align;
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = color;
-
+  let fontSize = maxFont;
   let lines: string[] = [];
-  while (fontSize >= 38) {
-    ctx.font = `700 ${fontSize}px "Cormorant Garamond", "Noto Serif Bengali", Georgia, serif`;
+
+  while (fontSize >= minFont) {
+    ctx.font = `${weight} ${fontSize}px ${fontFamily}`;
     lines = wrapCoverLines(ctx, title, maxWidth, maxLines);
     const widest = Math.max(...lines.map((l) => ctx.measureText(l).width), 0);
-    if (widest <= maxWidth + 6) break;
+    if (widest <= maxWidth + 6 && lines.length <= maxLines) break;
     fontSize -= 4;
   }
 
-  const lineHeight = Math.round(fontSize * 1.18);
-  const totalHeight = lines.length * lineHeight;
-  const startY = centerY - totalHeight / 2 + lineHeight / 2;
-
-  lines.forEach((line, i) => {
-    ctx.fillText(line, x, startY + i * lineHeight, maxWidth);
+  const lineH = Math.round(fontSize * 1.18);
+  ctx.fillStyle = color;
+  ctx.textAlign = align;
+  ctx.textBaseline = 'top';
+  lines.forEach((line, idx) => {
+    ctx.fillText(line, x, y + idx * lineH, maxWidth);
   });
 
-  return { bottomY: startY + (lines.length - 1) * lineHeight + lineHeight * 0.55 };
+  return y + lines.length * lineH;
 }
 
-function addSubtleBookFinish(
+function addMatteBookClothFinish(
   ctx: CanvasRenderingContext2D,
   w: number,
-  h: number
+  h: number,
+  rng: () => number
 ): void {
-  // Subtle matte book-paper grain across cover so it looks printed rather than flat digital
-  ctx.save();
-  for (let i = 0; i < 1600; i++) {
-    const x = (i * 9973) % w;
-    const y = (i * 7919) % h;
+  // Subtle matte paper-cloth grain (lightweight procedural dots, zero bloat)
+  for (let i = 0; i < 1900; i++) {
+    const x = rng() * w;
+    const y = rng() * h;
     ctx.fillStyle =
-      i % 2 === 0 ? 'rgba(255,255,255,0.032)' : 'rgba(0,0,0,0.032)';
+      i % 2 === 0
+        ? 'rgba(255, 255, 255, 0.032)'
+        : 'rgba(0, 0, 0, 0.035)';
     ctx.fillRect(x, y, 2, 2);
   }
 
-  // Soft spine-edge shadow & top-light sheen
-  const spineGrad = ctx.createLinearGradient(0, 0, 48, 0);
-  spineGrad.addColorStop(0, 'rgba(0, 0, 0, 0.24)');
-  spineGrad.addColorStop(0.45, 'rgba(255, 255, 255, 0.07)');
-  spineGrad.addColorStop(0.7, 'rgba(0, 0, 0, 0.12)');
-  spineGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  ctx.fillStyle = spineGrad;
-  ctx.fillRect(0, 0, 48, h);
-
-  const sheen = ctx.createLinearGradient(0, 0, w, h);
-  sheen.addColorStop(0, 'rgba(255, 255, 255, 0.08)');
-  sheen.addColorStop(0.45, 'rgba(255, 255, 255, 0)');
-  sheen.addColorStop(1, 'rgba(0, 0, 0, 0.12)');
-  ctx.fillStyle = sheen;
-  ctx.fillRect(0, 0, w, h);
-  ctx.restore();
+  // Authentic bookbinder's left hinge groove & subtle top-left directional depth
+  const hinge = ctx.createLinearGradient(0, 0, 44, 0);
+  hinge.addColorStop(0, 'rgba(0, 0, 0, 0.28)');
+  hinge.addColorStop(0.28, 'rgba(255, 255, 255, 0.08)');
+  hinge.addColorStop(0.42, 'rgba(0, 0, 0, 0.16)');
+  hinge.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = hinge;
+  ctx.fillRect(0, 0, 44, h);
 }
 
+/**
+ * Generates a unique, international publishing-standard book cover Blob (720x1020 WebP).
+ * Varying `seedOffset` guarantees a distinct layout archetype + color palette every time.
+ */
 export async function generateModernCoverBlob(
   title: string,
   author: string,
-  variantSeed?: number | string
+  seedOffset = 0
 ): Promise<Blob | null> {
-  const w = 768;
-  const h = 1080;
+  const w = 720;
+  const h = 1020;
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d', { alpha: false });
   if (!ctx) return null;
-
-  const seed =
-    typeof variantSeed === 'number'
-      ? Math.abs(Math.floor(variantSeed))
-      : hashSeed(`${title}|${author}|${variantSeed ?? 'modern'}`);
-  const palette = MODERN_THEMES[seed % MODERN_THEMES.length];
-  const layout = Math.floor(seed / MODERN_THEMES.length) % 6;
 
   const cleanTitle = title.trim() || 'Untitled Book';
   const cleanAuthor = author.trim();
 
-  // Base vertical gradient
-  const bgGrad = ctx.createLinearGradient(0, 0, w * 0.4, h);
+  // Combine title hash + explicit seedOffset so every book and every shuffle is uniquely varied
+  const baseSeed = hashSeed(`${cleanTitle}|${cleanAuthor}`) ^ Math.imul(seedOffset + 1, 2654435761);
+  const rng = makeRng(baseSeed);
+
+  // Pick palette & archetype independently so clicking "New Design" always changes BOTH color & layout
+  const paletteIdx =
+    Math.abs((baseSeed >>> 4) + seedOffset * 5) % INTERNATIONAL_PALETTES.length;
+  const palette = resolveUniquePalette(paletteIdx, rng);
+  const layout = Math.abs((baseSeed & 0xff) + seedOffset * 3) % 10;
+
+  // Base matte editorial gradient
+  const bgGrad = ctx.createLinearGradient(0, 0, w, h);
   bgGrad.addColorStop(0, palette.bg);
   bgGrad.addColorStop(1, palette.bg2);
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, w, h);
 
   if (layout === 0) {
-    // Layout 0: Gallery Monograph Card (Penguin / Phaidon museum-edition crispness)
+    // 1. Iconic Penguin Tri-Band Classic
     ctx.fillStyle = palette.panel;
-    ctx.fillRect(92, 118, w - 160, 560);
+    ctx.fillRect(0, 268, w, 430);
 
-    ctx.strokeStyle = palette.accent;
-    ctx.lineWidth = 3;
-    ctx.strokeRect(108, 134, w - 192, 528);
+    // Thin double publisher rules bordering center white band
+    ctx.fillStyle = palette.bg2;
+    ctx.fillRect(62, 286, w - 124, 3);
+    ctx.fillRect(62, 678, w - 124, 3);
 
-    // Subtle geometric accent bar at top of card
-    ctx.fillStyle = palette.bg;
-    ctx.fillRect(w * 0.5 + 12 - 36, 178, 72, 5);
+    // Top small edition badge
+    ctx.fillStyle = palette.inkOnBg;
+    ctx.globalAlpha = 0.85;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '600 18px "Inter", sans-serif';
+    ctx.fillText('F O L I O R A   C L A S S I C S', w / 2, 140);
+    ctx.globalAlpha = 1;
 
-    const cx = w * 0.5 + 12;
-    drawSmartTitle(ctx, cleanTitle, cx, 392, w - 250, palette.inkOnPanel, 'center', 4);
-
-    // Lower minimalist architectural emblem
-    ctx.strokeStyle = palette.accent;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(cx, 845, 58, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.fillStyle = palette.accentSoft;
-    ctx.beginPath();
-    ctx.arc(cx, 845, 42, 0, Math.PI * 2);
-    ctx.fill();
-
-    if (cleanAuthor) {
-      ctx.fillStyle = palette.inkOnBg;
-      ctx.font = '600 30px "Inter", "Noto Sans Bengali", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(cleanAuthor, cx, 976, w - 180);
-    }
-  } else if (layout === 1) {
-    // Layout 1: Contemporary Architectural Archway
-    const cx = w * 0.5 + 14;
-    ctx.fillStyle = palette.panel;
-    ctx.beginPath();
-    ctx.arc(cx, 390, 270, Math.PI, 0, false);
-    ctx.lineTo(cx + 270, 920);
-    ctx.lineTo(cx - 270, 920);
-    ctx.closePath();
-    ctx.fill();
-
-    // Inner fine arch line
-    ctx.strokeStyle = palette.accent;
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.arc(cx, 390, 246, Math.PI, 0, false);
-    ctx.lineTo(cx + 246, 896);
-    ctx.lineTo(cx - 246, 896);
-    ctx.closePath();
-    ctx.stroke();
-
-    // Small warm sun medallion at apex
-    ctx.fillStyle = palette.accent;
-    ctx.beginPath();
-    ctx.arc(cx, 248, 22, 0, Math.PI * 2);
-    ctx.fill();
-
-    const { bottomY } = drawSmartTitle(
+    const endY = drawFittedTitle(
       ctx,
       cleanTitle,
-      cx,
-      510,
-      430,
-      palette.inkOnPanel,
+      w / 2,
+      344,
+      w - 150,
       'center',
-      4
+      palette.inkOnPanel,
+      { maxFont: 62, minFont: 34, maxLines: 4 }
+    );
+
+    if (cleanAuthor) {
+      ctx.fillStyle = palette.bg;
+      ctx.font = '600 26px "Inter", "Noto Sans Bengali", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(cleanAuthor, w / 2, Math.min(endY + 34, 624), w - 150);
+    }
+
+    // Bottom minimalist emblem oval
+    ctx.strokeStyle = palette.accent;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(w / 2, 860, 44, 28, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = palette.accent;
+    ctx.beginPath();
+    ctx.arc(w / 2, 860, 7, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (layout === 1) {
+    // 2. Swiss International Typographic Grid (Asymmetric Clean Modernism)
+    ctx.fillStyle = palette.panel;
+    ctx.fillRect(0, 0, w, h);
+
+    // Bold top architectural color block + vertical accent bar
+    ctx.fillStyle = palette.bg;
+    ctx.fillRect(0, 0, w, 410);
+    ctx.fillStyle = palette.accent;
+    ctx.fillRect(68, 396, 150, 14);
+
+    // Subtle geometric circles inside top block
+    ctx.fillStyle = palette.bgSoft;
+    ctx.beginPath();
+    ctx.arc(w - 120, 200, 145, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = palette.accentSoft;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(w - 120, 200, 96, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Crisp left-aligned title in lower clean grid
+    const endY = drawFittedTitle(
+      ctx,
+      cleanTitle,
+      70,
+      462,
+      w - 134,
+      'left',
+      palette.inkOnPanel,
+      { maxFont: 62, minFont: 34, maxLines: 4, family: 'sans', weight: 700 }
+    );
+
+    ctx.fillStyle = palette.bg;
+    ctx.fillRect(70, Math.min(endY + 30, 818), w - 140, 2);
+
+    if (cleanAuthor) {
+      ctx.fillStyle = palette.inkOnPanel;
+      ctx.globalAlpha = 0.78;
+      ctx.font = '500 26px "Inter", "Noto Sans Bengali", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(cleanAuthor, 70, Math.min(endY + 56, 854), w - 140);
+      ctx.globalAlpha = 1;
+    }
+
+    ctx.fillStyle = palette.inkOnBg;
+    ctx.globalAlpha = 0.76;
+    ctx.font = '600 17px "Inter", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('INTERNATIONAL EDITION', 70, 74);
+    ctx.globalAlpha = 1;
+  } else if (layout === 2) {
+    // 3. Bauhaus Geometric Composition
+    ctx.fillStyle = palette.panel;
+    ctx.fillRect(0, 0, w, h);
+
+    // Overlapping bold modernist shapes in lower half
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(58, 490, w - 116, 468);
+    ctx.clip();
+
+    ctx.fillStyle = palette.bg;
+    ctx.fillRect(58, 490, w - 116, 468);
+
+    ctx.fillStyle = palette.accent;
+    ctx.beginPath();
+    ctx.arc(58, 958, 320, -Math.PI / 2, 0);
+    ctx.lineTo(58, 958);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = palette.bg2;
+    ctx.beginPath();
+    ctx.arc(w - 58, 490, 250, Math.PI / 2, Math.PI);
+    ctx.lineTo(w - 58, 490);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = palette.panel;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(w * 0.54, 730, 118, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    const endY = drawFittedTitle(
+      ctx,
+      cleanTitle,
+      62,
+      110,
+      w - 124,
+      'left',
+      palette.inkOnPanel,
+      { maxFont: 64, minFont: 34, maxLines: 4, family: 'sans', weight: 700 }
+    );
+
+    if (cleanAuthor) {
+      ctx.fillStyle = palette.bg;
+      ctx.font = '600 25px "Inter", "Noto Sans Bengali", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(cleanAuthor, 62, Math.min(endY + 26, 424), w - 124);
+    }
+  } else if (layout === 3) {
+    // 4. Faber Literary Archway
+    const archX = 82;
+    const archY = 82;
+    const archW = w - 164;
+    const archH = h - 164;
+
+    ctx.fillStyle = palette.panel;
+    ctx.beginPath();
+    ctx.moveTo(archX, archY + archH);
+    ctx.lineTo(archX, archY + archW / 2);
+    ctx.arc(w / 2, archY + archW / 2, archW / 2, Math.PI, 0, false);
+    ctx.lineTo(archX + archW, archY + archH);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = palette.accent;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(archX + 18, archY + archH - 18);
+    ctx.lineTo(archX + 18, archY + archW / 2);
+    ctx.arc(w / 2, archY + archW / 2, archW / 2 - 18, Math.PI, 0, false);
+    ctx.lineTo(archX + archW - 18, archY + archH - 18);
+    ctx.closePath();
+    ctx.stroke();
+
+    // Minimalist radiant orb at arch crown
+    ctx.fillStyle = palette.accent;
+    ctx.beginPath();
+    ctx.arc(w / 2, 236, 22, 0, Math.PI * 2);
+    ctx.fill();
+
+    const endY = drawFittedTitle(
+      ctx,
+      cleanTitle,
+      w / 2,
+      340,
+      archW - 84,
+      'center',
+      palette.inkOnPanel,
+      { maxFont: 60, minFont: 34, maxLines: 4 }
     );
 
     ctx.fillStyle = palette.accent;
-    ctx.fillRect(cx - 48, Math.min(bottomY + 34, 750), 96, 3);
+    ctx.fillRect(w / 2 - 42, Math.min(endY + 34, 725), 84, 3);
 
     if (cleanAuthor) {
       ctx.fillStyle = palette.inkOnPanel;
       ctx.globalAlpha = 0.82;
-      ctx.font = '600 28px "Inter", "Noto Sans Bengali", sans-serif';
+      ctx.font = '500 26px "Inter", "Noto Sans Bengali", sans-serif';
       ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(cleanAuthor, cx, 835, 420);
+      ctx.fillText(cleanAuthor, w / 2, Math.min(endY + 62, 768), archW - 84);
       ctx.globalAlpha = 1;
     }
-  } else if (layout === 2) {
-    // Layout 2: Modern Editorial Split Horizon (Light upper typography + rich lower art field)
+  } else if (layout === 4) {
+    // 5. Phaidon Gallery Monograph
     ctx.fillStyle = palette.panel;
-    ctx.fillRect(0, 0, w, 635);
+    ctx.fillRect(58, 58, w - 116, h - 116);
 
-    // Bold left accent stripe along spine
-    ctx.fillStyle = palette.accent;
-    ctx.fillRect(68, 92, 10, 448);
+    // Recessed artwork color plate in lower-middle
+    ctx.fillStyle = palette.bg;
+    ctx.fillRect(108, 430, w - 216, 440);
 
-    drawSmartTitle(
-      ctx,
-      cleanTitle,
-      114,
-      320,
-      w - 175,
-      palette.inkOnPanel,
-      'left',
-      4
-    );
-
-    // Lower modern geometric horizon
-    ctx.fillStyle = palette.accentSoft;
-    ctx.beginPath();
-    ctx.arc(w * 0.72, 635, 220, 0, Math.PI, false);
-    ctx.fill();
-
+    // Subtle minimalist golden horizon line & arc inside art plate
     ctx.strokeStyle = palette.accent;
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.arc(w * 0.72, 635, 165, 0, Math.PI, false);
+    ctx.arc(w / 2, 650, 128, Math.PI * 0.12, Math.PI * 0.88);
     ctx.stroke();
-
     ctx.fillStyle = palette.accent;
-    ctx.fillRect(0, 632, w, 6);
-
-    if (cleanAuthor) {
-      ctx.fillStyle = palette.inkOnBg;
-      ctx.font = '600 32px "Inter", "Noto Sans Bengali", sans-serif';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(cleanAuthor, 114, 945, w - 180);
-    }
-  } else if (layout === 3) {
-    // Layout 3: Swiss Minimalist Accent Band
-    const cx = w * 0.5 + 12;
-
-    // Soft layered editorial circles in background
-    ctx.fillStyle = palette.accentSoft;
     ctx.beginPath();
-    ctx.arc(w - 110, 210, 190, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(170, h - 180, 150, 0, Math.PI * 2);
+    ctx.arc(w / 2, 610, 34, 0, Math.PI * 2);
     ctx.fill();
 
-    // Crisp horizontal ribbon band across upper-center
-    ctx.fillStyle = palette.panel;
-    ctx.fillRect(58, 250, w - 58, 430);
-    ctx.fillStyle = palette.accent;
-    ctx.fillRect(58, 250, 18, 430);
-
-    drawSmartTitle(ctx, cleanTitle, cx + 10, 462, w - 190, palette.inkOnPanel, 'center', 4);
+    const endY = drawFittedTitle(
+      ctx,
+      cleanTitle,
+      w / 2,
+      128,
+      w - 200,
+      'center',
+      palette.inkOnPanel,
+      { maxFont: 58, minFont: 32, maxLines: 3 }
+    );
 
     if (cleanAuthor) {
-      ctx.fillStyle = palette.inkOnBg;
-      ctx.font = '600 31px "Inter", "Noto Sans Bengali", sans-serif';
+      ctx.fillStyle = palette.bg;
+      ctx.font = '600 24px "Inter", "Noto Sans Bengali", sans-serif';
       ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(cleanAuthor, cx, 920, w - 180);
+      ctx.fillText(cleanAuthor, w / 2, Math.min(endY + 28, 376), w - 200);
     }
-  } else if (layout === 4) {
-    // Layout 4: Modern Concentric Rings & High-Contrast Literary Typography
-    const cx = w * 0.5 + 12;
+
+    ctx.fillStyle = palette.inkOnPanel;
+    ctx.globalAlpha = 0.55;
+    ctx.font = '600 15px "Inter", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('M O N O G R A P H   S E R I E S', w / 2, 916);
+    ctx.globalAlpha = 1;
+  } else if (layout === 5) {
+    // 6. Knopf Cloth Spine-Ribbon Edition
+    // Contrasting vertical linen band on left
+    ctx.fillStyle = palette.accent;
+    ctx.fillRect(0, 0, 128, h);
+    ctx.fillStyle = 'rgba(0,0,0,0.12)';
+    ctx.fillRect(128, 0, 10, h);
+
+    // Delicate double hairline rule in main cloth field
+    ctx.strokeStyle = palette.accentSoft;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(168, 72, w - 224, h - 144);
+
+    const cx = 168 + (w - 224) / 2;
+    const endY = drawFittedTitle(
+      ctx,
+      cleanTitle,
+      cx,
+      250,
+      w - 280,
+      'center',
+      palette.inkOnBg,
+      { maxFont: 60, minFont: 32, maxLines: 4 }
+    );
+
+    ctx.fillStyle = palette.accent;
+    ctx.fillRect(cx - 48, Math.min(endY + 34, 675), 96, 3);
+
+    if (cleanAuthor) {
+      ctx.fillStyle = palette.accent;
+      ctx.font = '500 26px "Inter", "Noto Sans Bengali", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(cleanAuthor, cx, Math.min(endY + 62, 718), w - 280);
+    }
+
+    // Small publisher diamond on ribbon
+    ctx.fillStyle = palette.bg;
+    ctx.save();
+    ctx.translate(64, h - 110);
+    ctx.rotate(Math.PI / 4);
+    ctx.fillRect(-14, -14, 28, 28);
+    ctx.restore();
+  } else if (layout === 6) {
+    // 7. Horizon Duotone Abstract Waves
+    ctx.fillStyle = palette.panel;
+    ctx.fillRect(0, 0, w, 520);
+
+    // Sunlit orb rising above abstract landscape waves
+    ctx.fillStyle = palette.accent;
+    ctx.beginPath();
+    ctx.arc(w * 0.72, 495, 76, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Layered modern wave silhouettes
+    ctx.fillStyle = palette.bgSoft;
+    ctx.beginPath();
+    ctx.moveTo(0, 520);
+    ctx.bezierCurveTo(w * 0.28, 435, w * 0.68, 575, w, 470);
+    ctx.lineTo(w, h);
+    ctx.lineTo(0, h);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = palette.bg;
+    ctx.beginPath();
+    ctx.moveTo(0, 575);
+    ctx.bezierCurveTo(w * 0.35, 500, w * 0.65, 650, w, 540);
+    ctx.lineTo(w, h);
+    ctx.lineTo(0, h);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = palette.bg2;
+    ctx.beginPath();
+    ctx.moveTo(0, 710);
+    ctx.bezierCurveTo(w * 0.4, 650, w * 0.72, 760, w, 680);
+    ctx.lineTo(w, h);
+    ctx.lineTo(0, h);
+    ctx.closePath();
+    ctx.fill();
+
+    const endY = drawFittedTitle(
+      ctx,
+      cleanTitle,
+      68,
+      104,
+      w - 136,
+      'left',
+      palette.inkOnPanel,
+      { maxFont: 62, minFont: 34, maxLines: 4 }
+    );
+
+    if (cleanAuthor) {
+      ctx.fillStyle = palette.inkOnBg;
+      ctx.font = '500 28px "Inter", "Noto Sans Bengali", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(cleanAuthor, 68, Math.max(855, Math.min(endY + 460, 880)), w - 136);
+    }
+  } else if (layout === 7) {
+    // 8. Art-Deco Collector's Edition
+    ctx.strokeStyle = palette.accent;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(54, 54, w - 108, h - 108);
 
     ctx.strokeStyle = palette.accentSoft;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(72, 72, w - 144, h - 144);
+
+    // Stepped Art-Deco corner fan lines
+    const corners: Array<[number, number, number, number]> = [
+      [54, 54, 1, 1],
+      [w - 54, 54, -1, 1],
+      [54, h - 54, 1, -1],
+      [w - 54, h - 54, -1, -1],
+    ];
+    ctx.strokeStyle = palette.accent;
     ctx.lineWidth = 2.5;
-    for (let r = 130; r <= 340; r += 70) {
+    for (const [cx, cy, sx, sy] of corners) {
+      ctx.strokeRect(
+        cx + (sx > 0 ? 0 : -46),
+        cy + (sy > 0 ? 0 : -46),
+        46,
+        46
+      );
+      ctx.strokeRect(
+        cx + (sx > 0 ? 12 : -34),
+        cy + (sy > 0 ? 12 : -34),
+        22,
+        22
+      );
+    }
+
+    // Center diamond sunburst behind title
+    ctx.strokeStyle = palette.accentSoft;
+    ctx.lineWidth = 2;
+    for (let r = 80; r <= 230; r += 50) {
       ctx.beginPath();
-      ctx.arc(cx, 725, r, 0, Math.PI * 2);
+      ctx.moveTo(w / 2, h * 0.48 - r);
+      ctx.lineTo(w / 2 + r * 0.82, h * 0.48);
+      ctx.lineTo(w / 2, h * 0.48 + r);
+      ctx.lineTo(w / 2 - r * 0.82, h * 0.48);
+      ctx.closePath();
       ctx.stroke();
     }
 
-    // Top thin editorial frame rule
-    ctx.fillStyle = palette.accent;
-    ctx.fillRect(108, 116, w - 190, 4);
-
-    drawSmartTitle(ctx, cleanTitle, cx, 355, w - 185, palette.inkOnBg, 'center', 4);
-
-    ctx.fillStyle = palette.accent;
-    ctx.beginPath();
-    ctx.arc(cx, 725, 34, 0, Math.PI * 2);
-    ctx.fill();
+    const endY = drawFittedTitle(
+      ctx,
+      cleanTitle,
+      w / 2,
+      275,
+      w - 200,
+      'center',
+      palette.inkOnBg,
+      { maxFont: 62, minFont: 34, maxLines: 4 }
+    );
 
     if (cleanAuthor) {
-      ctx.fillStyle = palette.inkOnBg;
-      ctx.globalAlpha = 0.92;
-      ctx.font = '600 30px "Inter", "Noto Sans Bengali", sans-serif';
+      ctx.fillStyle = palette.accent;
+      ctx.font = '500 28px "Inter", "Noto Sans Bengali", sans-serif';
       ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(cleanAuthor, cx, 955, w - 180);
-      ctx.globalAlpha = 1;
+      ctx.fillText(cleanAuthor, w / 2, Math.min(endY + 58, 820), w - 200);
     }
-  } else {
-    // Layout 5: Clean Warm Editorial Paperback (Light luminous canvas + bold color block)
+  } else if (layout === 8) {
+    // 9. NYRB Editorial Plaque & Upper Art Plate
     ctx.fillStyle = palette.panel;
     ctx.fillRect(0, 0, w, h);
 
-    // Rich top graphic header block
+    // Bold color upper art canvas with diagonal modernist planes
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(56, 56, w - 112, 480);
+    ctx.clip();
     ctx.fillStyle = palette.bg;
-    ctx.fillRect(0, 0, w, 250);
-    ctx.fillStyle = palette.accent;
-    ctx.fillRect(0, 246, w, 12);
+    ctx.fillRect(56, 56, w - 112, 480);
 
-    // Minimalist geometric motif in top block
-    ctx.strokeStyle = palette.accent;
-    ctx.lineWidth = 3;
+    ctx.fillStyle = palette.bg2;
     ctx.beginPath();
-    ctx.arc(w - 135, 125, 62, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.fillStyle = palette.accentSoft;
-    ctx.beginPath();
-    ctx.arc(w - 195, 125, 42, 0, Math.PI * 2);
+    ctx.moveTo(56, 536);
+    ctx.lineTo(w - 56, 170);
+    ctx.lineTo(w - 56, 536);
+    ctx.closePath();
     ctx.fill();
 
-    const cx = w * 0.5 + 14;
-    drawSmartTitle(ctx, cleanTitle, cx, 555, w - 190, palette.inkOnPanel, 'center', 4);
+    ctx.fillStyle = palette.accent;
+    ctx.beginPath();
+    ctx.arc(w * 0.36, 265, 92, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
 
-    ctx.fillStyle = palette.bg;
-    ctx.fillRect(cx - 56, 825, 112, 4);
+    const endY = drawFittedTitle(
+      ctx,
+      cleanTitle,
+      w / 2,
+      592,
+      w - 140,
+      'center',
+      palette.inkOnPanel,
+      { maxFont: 60, minFont: 34, maxLines: 4 }
+    );
 
     if (cleanAuthor) {
-      ctx.fillStyle = palette.inkOnPanel;
-      ctx.globalAlpha = 0.85;
-      ctx.font = '600 30px "Inter", "Noto Sans Bengali", sans-serif';
+      ctx.fillStyle = palette.bg;
+      ctx.font = '600 25px "Inter", "Noto Sans Bengali", sans-serif';
       ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(cleanAuthor, cx, 915, w - 180);
-      ctx.globalAlpha = 1;
+      ctx.fillText(cleanAuthor, w / 2, Math.min(endY + 32, 924), w - 140);
+    }
+  } else {
+    // 10. Celestial Architectural Orbit (Minimalist Contemporary)
+    ctx.strokeStyle = palette.accentSoft;
+    ctx.lineWidth = 2.5;
+    for (let r = 88; r <= 276; r += 47) {
+      ctx.beginPath();
+      ctx.arc(w / 2, 690, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Offset planetary dot + fine axis crosshair
+    ctx.strokeStyle = palette.accentSoft;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(w / 2 - 290, 690);
+    ctx.lineTo(w / 2 + 290, 690);
+    ctx.moveTo(w / 2, 405);
+    ctx.lineTo(w / 2, 970);
+    ctx.stroke();
+
+    ctx.fillStyle = palette.accent;
+    ctx.beginPath();
+    ctx.arc(w / 2, 690, 18, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(w / 2 + 135, 595, 9, 0, Math.PI * 2);
+    ctx.fill();
+
+    const endY = drawFittedTitle(
+      ctx,
+      cleanTitle,
+      w / 2,
+      122,
+      w - 144,
+      'center',
+      palette.inkOnBg,
+      { maxFont: 62, minFont: 34, maxLines: 4 }
+    );
+
+    if (cleanAuthor) {
+      ctx.fillStyle = palette.accent;
+      ctx.font = '500 26px "Inter", "Noto Sans Bengali", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(cleanAuthor, w / 2, Math.min(endY + 30, 388), w - 144);
     }
   }
 
-  addSubtleBookFinish(ctx, w, h);
+  addMatteBookClothFinish(ctx, w, h, rng);
 
-  const tryEncode = (type: string, quality: number) =>
-    new Promise<Blob | null>((resolve) => {
-      canvas.toBlob((blob) => resolve(blob), type, quality);
-    });
+  const blob = await new Promise<Blob | null>((resolve) => {
+    canvas.toBlob(
+      (b) => {
+        if (b && b.size > 0) {
+          resolve(b);
+          return;
+        }
+        canvas.toBlob((jpg) => resolve(jpg), 'image/jpeg', 0.84);
+      },
+      'image/webp',
+      0.82
+    );
+  });
 
-  const webp = await tryEncode('image/webp', 0.88);
-  const result = webp && webp.size > 0 ? webp : await tryEncode('image/jpeg', 0.9);
   canvas.width = 0;
   canvas.height = 0;
-  return result;
+  return blob;
 }

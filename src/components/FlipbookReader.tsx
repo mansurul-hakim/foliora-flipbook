@@ -299,9 +299,9 @@ export function FlipbookReader({
 
         const isMobile = window.innerWidth < 760;
         const session = new PdfBookSession({
-          maxCacheEntries: isMobile ? 8 : 12,
+          maxCacheEntries: isMobile ? 6 : 8,
           maxAnisotropy: 16,
-          targetWidth: isMobile ? 1480 : 2048,
+          targetWidth: isMobile ? 1360 : 1680,
         });
         sessionRef.current = session;
         await session.load(blob);

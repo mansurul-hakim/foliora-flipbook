@@ -533,13 +533,13 @@ export function createPaperSurfaceTexture(
       ctx.fill();
       ctx.restore();
 
-      // Letterspaced "EX LIBRIS" publisher heading
+      // Letterspaced universal "PERSONAL LIBRARY" bookplate heading
       ctx.fillStyle = accentColor;
-      ctx.globalAlpha = 0.76;
+      ctx.globalAlpha = 0.74;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.font = '600 24px "Inter", Georgia, serif';
-      ctx.fillText('E X   L I B R I S', cx, plateY + 210);
+      ctx.font = '600 22px "Inter", Georgia, serif';
+      ctx.fillText('P E R S O N A L   L I B R A R Y', cx, plateY + 210);
       ctx.globalAlpha = 1;
 
       // Fine ornament divider above title
@@ -922,12 +922,12 @@ export function applyRgssSharpTextShader(
   material: THREE.MeshStandardMaterial
 ): RgssSharpUniforms {
   const uniforms: RgssSharpUniforms = {
-    uSharpen: { value: 0.56 },
+    uSharpen: { value: 0.34 },
     uPaperBright: { value: 0.04 },
-    uInkDarken: { value: 0.54 },
+    uInkDarken: { value: 0.32 },
   };
 
-  material.customProgramCacheKey = () => 'foliora_rgss_9tap_sharp_v3';
+  material.customProgramCacheKey = () => 'foliora_aniso_crisp_paper_v4';
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uSharpen = uniforms.uSharpen;
     shader.uniforms.uPaperBright = uniforms.uPaperBright;
@@ -944,51 +944,34 @@ export function applyRgssSharpTextShader(
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <map_fragment>',
       `#ifdef USE_MAP
-        vec2 rgssDx = dFdx( vMapUv );
-        vec2 rgssDy = dFdy( vMapUv );
+        // Hardware anisotropic trilinear mipmap lookup with clean -0.58 LOD bias:
+        // completely eliminates 1x thin-line "maze" aliasing while staying razor-sharp at 1x & zoom!
+        vec2 pxDx = dFdx( vMapUv );
+        vec2 pxDy = dFdy( vMapUv );
 
-        // 9-tap anisotropic kernel covering the full screen-pixel footprint (eliminates 1x stroke skipping)
-        vec4 rgssCenter = texture2D( map, vMapUv );
-        vec4 rgss0 = texture2D( map, vMapUv + rgssDx * 0.16 + rgssDy * 0.36 );
-        vec4 rgss1 = texture2D( map, vMapUv - rgssDx * 0.16 - rgssDy * 0.36 );
-        vec4 rgss2 = texture2D( map, vMapUv + rgssDx * 0.36 - rgssDy * 0.16 );
-        vec4 rgss3 = texture2D( map, vMapUv - rgssDx * 0.36 + rgssDy * 0.16 );
+        vec4 baseSample = texture2D( map, vMapUv, -0.58 );
+        vec4 sA = texture2D( map, vMapUv + pxDx * 0.28 + pxDy * 0.14, -0.45 );
+        vec4 sB = texture2D( map, vMapUv - pxDx * 0.28 - pxDy * 0.14, -0.45 );
+        vec4 sC = texture2D( map, vMapUv - pxDx * 0.14 + pxDy * 0.28, -0.45 );
+        vec4 sD = texture2D( map, vMapUv + pxDx * 0.14 - pxDy * 0.28, -0.45 );
 
-        vec4 rgss4 = texture2D( map, vMapUv + rgssDx * 0.44 + rgssDy * 0.44 );
-        vec4 rgss5 = texture2D( map, vMapUv - rgssDx * 0.44 - rgssDy * 0.44 );
-        vec4 rgss6 = texture2D( map, vMapUv + rgssDx * 0.44 - rgssDy * 0.44 );
-        vec4 rgss7 = texture2D( map, vMapUv - rgssDx * 0.44 + rgssDy * 0.44 );
+        vec3 softAvg = ( sA.rgb + sB.rgb + sC.rgb + sD.rgb ) * 0.25;
+        // Edge-safe subtle unsharp mask (clamped to prevent white halos or stroke merging)
+        vec3 detail = clamp( baseSample.rgb - softAvg, vec3( -0.18 ), vec3( 0.18 ) );
+        vec3 sharpCol = clamp( baseSample.rgb + detail * ( uSharpen * 0.65 ), 0.0, 1.0 );
 
-        vec4 innerAvg = ( rgss0 + rgss1 + rgss2 + rgss3 ) * 0.25;
-        vec4 outerAvg = ( rgss4 + rgss5 + rgss6 + rgss7 ) * 0.25;
-        vec4 rgssAvg = rgssCenter * 0.24 + innerAvg * 0.48 + outerAvg * 0.28;
-
-        // Live GPU Unsharp Mask (high-frequency micro-contrast without white ringing)
-        vec3 sharpCol = clamp( rgssAvg.rgb + ( rgssCenter.rgb - rgssAvg.rgb ) * uSharpen, 0.0, 1.0 );
-
-        // Minification-aware ink-stroke preservation: keeps thin letters solid & readable at 1x,
-        // fades smoothly to 0 when zoomed in so close-up typography stays razor-true
-        float texelsPerPx = max( length( rgssDx ), length( rgssDy ) ) * 2048.0;
-        float minRate = clamp( ( texelsPerPx - 1.25 ) * 0.52, 0.0, 1.0 );
-        vec3 minInner = min( rgssCenter.rgb, min( min( rgss0.rgb, rgss1.rgb ), min( rgss2.rgb, rgss3.rgb ) ) );
-        float avgLuma = dot( rgssAvg.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
-        float minLuma = dot( minInner, vec3( 0.2126, 0.7152, 0.0722 ) );
-        float strokeEdge = smoothstep( 0.05, 0.42, avgLuma - minLuma );
-        sharpCol = mix( sharpCol, minInner, strokeEdge * minRate * 0.46 );
-
-        // Ink-preserving letterpress depth & non-clipping paper luminosity lift (keeps cotton grain visible!)
+        // Clean letterpress ink depth without thickening thin glyph counters
         float pageLuma = dot( sharpCol, vec3( 0.2126, 0.7152, 0.0722 ) );
-        float inkMask = 1.0 - smoothstep( 0.06, 0.62, pageLuma );
-        float paperMask = smoothstep( 0.55, 0.90, pageLuma );
-        sharpCol = mix( sharpCol, pow( max( sharpCol, vec3( 0.0001 ) ), vec3( 1.0 + uInkDarken ) ), inkMask );
+        float inkMask = 1.0 - smoothstep( 0.08, 0.64, pageLuma );
+        float paperMask = smoothstep( 0.58, 0.90, pageLuma );
+        sharpCol = mix( sharpCol, pow( max( sharpCol, vec3( 0.0001 ) ), vec3( 1.0 + uInkDarken * 0.72 ) ), inkMask );
 
-        // Soft-knee paper lift preserves smooth matte paper tooth instead of clipping highlights to flat 1.0
-        vec3 paperMicroDetail = ( rgssCenter.rgb - outerAvg.rgb ) * 0.22 * paperMask;
-        float softLift = clamp( uPaperBright, 0.0, 0.26 );
+        // Highlight-safe paper lift that preserves authentic cotton-rag paper texture across all themes
+        float softLift = clamp( uPaperBright * 0.72, 0.0, 0.18 );
         vec3 liftedPaper = 1.0 - ( 1.0 - sharpCol ) * ( 1.0 - softLift );
-        sharpCol = mix( sharpCol, clamp( liftedPaper + paperMicroDetail, 0.0, 0.975 ), paperMask );
+        sharpCol = mix( sharpCol, clamp( liftedPaper, 0.0, 0.965 ), paperMask );
 
-        diffuseColor *= vec4( sharpCol, rgssAvg.a );
+        diffuseColor *= vec4( sharpCol, baseSample.a );
       #endif`
     );
   };

@@ -531,6 +531,10 @@ export class AmbienceRig {
   private mode: LightingMode = 'room';
   private roomLight = 0.72;
   private theme: ShelfTheme = 'warm-wooden';
+  private baseWindowDeskOpacity = 0.72;
+  private baseWindowPageOpacity = 0.12;
+  private baseWindowSpotIntensity = 0.78;
+  private lastWindowTick = 0;
   private disposables: Array<{ dispose: () => void }> = [];
 
   constructor(
@@ -887,12 +891,12 @@ export class AmbienceRig {
     this.roomLight = roomLight;
     this.theme = theme;
 
-    // Desktop spread: keep book centered & place candle snugly to its left; Mobile portrait: candle neatly higher above book!
+    // Desktop spread: candle sits cleanly to the left of the overhanging cover with a clear wooden gap; Mobile portrait: candle neatly above book!
     if (layoutMode === 'single') {
       this.candleGroup.position.set(-0.06, pageH * 0.5 + 0.34, -0.415);
       this.candleGroup.scale.setScalar(0.76);
     } else {
-      this.candleGroup.position.set(-pageW - 0.34, 0.22, -0.415);
+      this.candleGroup.position.set(-pageW - 0.68, 0.22, -0.415);
       this.candleGroup.scale.setScalar(0.86);
     }
 
@@ -945,15 +949,15 @@ export class AmbienceRig {
 
       this.lampSpot.visible = false;
     } else if (mode === 'window') {
-      // WINDOW DAYLIGHT: Gentle front-window morning sun + subtle dappled nature leaf shadows (realistic & comfortable to read!)
+      // WINDOW DAYLIGHT: Gentle front-window morning sun + softly animated dappled nature leaf shadows!
       if (theme === 'warm-wooden') {
         this.scene.background = new THREE.Color(0x3a2719);
         this.deskMat.map = this.deskWoodTex;
         this.deskMat.color.setHex(0x845e3e);
         this.deskMat.roughness = 0.78;
         this.ambientLight.groundColor.setHex(0x523924);
-        this.windowSunDeskMat.opacity = 0.72;
-        this.windowPageBeamMat.opacity = 0.12;
+        this.baseWindowDeskOpacity = 0.72;
+        this.baseWindowPageOpacity = 0.12;
         this.windowFoliageMat.opacity = 0.4;
       } else if (theme === 'ivory-studio') {
         this.scene.background = new THREE.Color(0xd2c4ae);
@@ -961,8 +965,8 @@ export class AmbienceRig {
         this.deskMat.color.setHex(0xc8b89f);
         this.deskMat.roughness = 0.92;
         this.ambientLight.groundColor.setHex(0xb5a48c);
-        this.windowSunDeskMat.opacity = 0.8;
-        this.windowPageBeamMat.opacity = 0.13;
+        this.baseWindowDeskOpacity = 0.8;
+        this.baseWindowPageOpacity = 0.13;
         this.windowFoliageMat.opacity = 0.35;
       } else {
         this.scene.background = new THREE.Color(0xd3dce4);
@@ -970,10 +974,12 @@ export class AmbienceRig {
         this.deskMat.color.setHex(0xc9d2db);
         this.deskMat.roughness = 0.9;
         this.ambientLight.groundColor.setHex(0xbec8d2);
-        this.windowSunDeskMat.opacity = 0.84;
-        this.windowPageBeamMat.opacity = 0.12;
+        this.baseWindowDeskOpacity = 0.84;
+        this.baseWindowPageOpacity = 0.12;
         this.windowFoliageMat.opacity = 0.32;
       }
+      this.windowSunDeskMat.opacity = this.baseWindowDeskOpacity;
+      this.windowPageBeamMat.opacity = this.baseWindowPageOpacity;
       this.deskMat.needsUpdate = true;
 
       const themeBoost =
@@ -996,10 +1002,11 @@ export class AmbienceRig {
       this.fillLight.intensity = 0.34 * lightScale;
 
       // Subtle warm front-window sunlight pool grazing the upper desk & book
+      this.baseWindowSpotIntensity = 0.78 * lightScale * themeBoost;
       this.lampSpot.visible = true;
       this.lampSpot.color.setHex(0xffefd0);
       this.lampSpot.position.set(0.15, 3.6, 4.2);
-      this.lampSpot.intensity = 0.78 * lightScale * themeBoost;
+      this.lampSpot.intensity = this.baseWindowSpotIntensity;
       this.lampSpot.angle = Math.PI / 2.3;
       this.lampSpot.penumbra = 0.92;
     } else if (mode === 'candle') {
@@ -1160,7 +1167,53 @@ export class AmbienceRig {
       return true;
     }
 
-    // Window Daylight, Home Lamp, and Dark Room are static when idle -> 0% idle GPU usage!
+    if (this.mode === 'window') {
+      // Smooth ~20fps serene breeze sway on garden leaf shadows & soft morning cloud sunlight breathing
+      if (elapsedSec - this.lastWindowTick < 0.05) {
+        return true;
+      }
+      this.lastWindowTick = elapsedSec;
+
+      const breezeX =
+        Math.sin(elapsedSec * 0.52) * 0.068 +
+        Math.sin(elapsedSec * 1.15 + 0.9) * 0.024;
+      const breezeY =
+        Math.cos(elapsedSec * 0.4 + 0.4) * 0.042 +
+        Math.sin(elapsedSec * 0.92) * 0.016;
+      const swayRot =
+        Math.sin(elapsedSec * 0.46 + 0.3) * 0.024 +
+        Math.cos(elapsedSec * 1.02) * 0.009;
+      const sunBreath =
+        0.5 * Math.sin(elapsedSec * 0.32) +
+        0.3 * Math.cos(elapsedSec * 0.64 + 1.1) +
+        0.2 * Math.sin(elapsedSec * 0.18);
+
+      this.windowFoliageMesh.position.set(breezeX, 0.08 + breezeY, 0.29);
+      this.windowFoliageMesh.rotation.z = swayRot;
+
+      this.windowSunDeskMesh.position.set(
+        breezeX * 0.45,
+        0.85 + breezeY * 0.38,
+        -0.35
+      );
+      this.windowSunDeskMat.opacity =
+        this.baseWindowDeskOpacity * (0.94 + sunBreath * 0.08);
+
+      this.windowPageBeamMesh.position.set(
+        breezeX * 0.55,
+        0.12 + breezeY * 0.42,
+        0.28
+      );
+      this.windowPageBeamMat.opacity =
+        this.baseWindowPageOpacity * (0.92 + sunBreath * 0.12);
+
+      this.lampSpot.intensity =
+        this.baseWindowSpotIntensity * (0.95 + sunBreath * 0.06);
+
+      return true;
+    }
+
+    // Room Light, Home Lamp, and Dark Room are static when idle -> 0% idle GPU usage!
     return false;
   }
 

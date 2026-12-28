@@ -439,7 +439,11 @@ export function BookUploadModal({
                         padding: '0.35rem 0.55rem',
                         fontSize: '0.75rem',
                       }}
-                      onClick={() => setCoverSeed((s) => s + 17)}
+                      onClick={() =>
+                        setCoverSeed(
+                          (s) => s + 1 + Math.floor(Math.random() * 997)
+                        )
+                      }
                     >
                       <Shuffle size={12} />
                       <span>New Design</span>

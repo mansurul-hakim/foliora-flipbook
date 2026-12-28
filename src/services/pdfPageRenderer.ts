@@ -46,63 +46,88 @@ function getRealBookPaperCanvas(): HTMLCanvasElement {
 
   const rand = seededRand(20260427);
 
-  // 1. Clean natural uncoated offset book-paper base (smooth real novel stock, zero fabric grid)
-  ctx.fillStyle = '#f8f5ee';
+  // 1. Warm authentic uncoated cotton-rag book paper base (tactile real novel stock, zero fabric grid)
+  ctx.fillStyle = '#f5f0e4';
   ctx.fillRect(0, 0, w, h);
 
-  // 2. Whisper-soft broad cellulose density clouds (gives living real paper feel without blotches)
-  for (let i = 0; i < 48; i++) {
+  // 2. Organic multi-scale cellulose density clouds (gives unmistakable living real-paper feel)
+  for (let i = 0; i < 72; i++) {
     const cx = rand() * w;
     const cy = rand() * h;
-    const r = 110 + rand() * 240;
-    const warm = rand() > 0.48;
-    const grad = ctx.createRadialGradient(cx, cy, 8, cx, cy, r);
+    const r = 85 + rand() * 220;
+    const warm = rand() > 0.45;
+    const grad = ctx.createRadialGradient(cx, cy, 6, cx, cy, r);
     grad.addColorStop(
       0,
-      warm ? 'rgba(202, 188, 164, 0.026)' : 'rgba(255, 254, 251, 0.038)'
+      warm ? 'rgba(192, 174, 144, 0.062)' : 'rgba(255, 253, 246, 0.065)'
     );
     grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = grad;
     ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
   }
 
-  // 3. Fine isotropic uncoated matte book-paper tooth (true smooth pressed paper grain, NOT cloth weave)
+  // 3. Tactile 2x2-clustered matte uncoated book-paper tooth (survives 1x view as real paper grain, NOT cloth weave)
   const img = ctx.getImageData(0, 0, w, h);
   const d = img.data;
-  for (let i = 0; i < d.length; i += 4) {
-    // Gaussian-like centered fine paper grain (sum of 2 uniform samples -> smooth matte cellulose tooth)
-    const gNoise = (rand() + rand() - 1.0) * 6.8;
-    d[i] = clamp(Math.round(d[i] + gNoise), 0, 255);
-    d[i + 1] = clamp(Math.round(d[i + 1] + gNoise * 0.97), 0, 255);
-    d[i + 2] = clamp(Math.round(d[i + 2] + gNoise * 0.92), 0, 255);
+  for (let y = 0; y < h; y += 2) {
+    for (let x = 0; x < w; x += 2) {
+      const coarse = (rand() + rand() - 1.0) * 9.5;
+      for (let dy = 0; dy < 2 && y + dy < h; dy++) {
+        for (let dx = 0; dx < 2 && x + dx < w; dx++) {
+          const idx = ((y + dy) * w + (x + dx)) * 4;
+          const fine = (rand() - 0.5) * 4.5;
+          const delta = coarse + fine;
+          d[idx] = clamp(Math.round(d[idx] + delta), 0, 255);
+          d[idx + 1] = clamp(Math.round(d[idx + 1] + delta * 0.96), 0, 255);
+          d[idx + 2] = clamp(Math.round(d[idx + 2] + delta * 0.9), 0, 255);
+        }
+      }
+    }
   }
   ctx.putImageData(img, 0, 0);
 
-  // 4. Barely-there organic pale pulp micro-specks (authentic pressed wood-free book paper)
-  for (let i = 0; i < 95; i++) {
+  // 4. Delicate organic cellulose micro-fibers & tiny archival pulp specks (natural pressed paper, never cloth)
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 140; i++) {
     const x = rand() * w;
     const y = rand() * h;
-    const r = 0.45 + rand() * 0.7;
+    const len = 3 + rand() * 8;
+    const ang = rand() * Math.PI * 2;
+    ctx.strokeStyle =
+      rand() > 0.5
+        ? 'rgba(170, 152, 124, 0.11)'
+        : 'rgba(255, 252, 245, 0.16)';
+    ctx.lineWidth = 0.7 + rand() * 0.5;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+    ctx.stroke();
+  }
+
+  for (let i = 0; i < 180; i++) {
+    const x = rand() * w;
+    const y = rand() * h;
+    const r = 0.5 + rand() * 0.85;
     ctx.fillStyle =
-      rand() > 0.4
-        ? 'rgba(176, 162, 138, 0.09)'
-        : 'rgba(154, 140, 118, 0.11)';
+      rand() > 0.42
+        ? 'rgba(168, 150, 124, 0.14)'
+        : 'rgba(142, 124, 98, 0.15)';
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // 5. Delicate natural paper warmth along the extreme outer trim edge
+  // 5. Gentle natural deckle-edge paper warmth along outer margins
   const edgeGrad = ctx.createRadialGradient(
     w * 0.5,
     h * 0.5,
-    w * 0.36,
+    w * 0.34,
     w * 0.5,
     h * 0.5,
-    w * 0.88
+    w * 0.86
   );
   edgeGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
-  edgeGrad.addColorStop(1, 'rgba(180, 162, 132, 0.065)');
+  edgeGrad.addColorStop(1, 'rgba(174, 152, 118, 0.11)');
   ctx.fillStyle = edgeGrad;
   ctx.fillRect(0, 0, w, h);
 
@@ -111,9 +136,8 @@ function getRealBookPaperCanvas(): HTMLCanvasElement {
 }
 
 /**
- * Deepens anti-aliased thin PDF font strokes into crisp, rich letterpress black ink
- * while leaving white PDF backgrounds pure white (for clean multiply compositing onto
- * real textured book paper) and preserving colorful artwork faithfully.
+ * Gently deepens anti-aliased PDF font strokes into clean letterpress black ink
+ * without over-thickening thin stems or small Bengali/serif counters.
  */
 function enhancePrintInkContrast(
   ctx: CanvasRenderingContext2D,
@@ -144,13 +168,13 @@ function enhancePrintInkContrast(
       if (maxC - minC > 28) continue;
 
       const norm = maxC / 255;
-      // Rich letterpress gamma curve keeps thin serif & Bengali font stems dark and crisp at 1x
-      const darkened = Math.pow(norm, 1.88);
+      // Gentle print gamma preserves crisp separation inside thin characters & tight tables
+      const darkened = Math.pow(norm, 1.36);
       const scale = norm > 0.001 ? darkened / norm : 0;
 
-      data[i] = Math.max(6, Math.round(r * scale));
-      data[i + 1] = Math.max(5, Math.round(g * scale));
-      data[i + 2] = Math.max(4, Math.round(b * scale));
+      data[i] = Math.max(8, Math.round(r * scale));
+      data[i + 1] = Math.max(7, Math.round(g * scale));
+      data[i + 2] = Math.max(6, Math.round(b * scale));
     }
 
     ctx.putImageData(img, 0, 0);
@@ -162,15 +186,15 @@ function enhancePrintInkContrast(
 /**
  * Persistent PDF session renderer with:
  * - Authentic uncoated cotton-rag book paper texture composited via `multiply` (works on ALL PDFs!)
- * - 2.4K vector rasterization + letterpress ink darkening
- * - Subtle 2.5% reverse-page ink bleed-through
- * - Zero box-filtered mipmap blur (Mip 0 paired with 4-tap RGSS shader in FlipbookScene)
+ * - Single-file PDF.js render serialization + CPU-only thumbnail rasterizer (100% WebGL crash-proof)
+ * - Hardware anisotropic trilinear mipmaps with controlled sharp LOD bias (zero 1x thin-line maze aliasing!)
  */
 export class PdfBookSession {
   private loadingTask: PDFDocumentLoadingTask | null = null;
   private pdf: PDFDocumentProxy | null = null;
   private cache = new Map<string, CacheEntry>();
   private inFlight = new Map<string, Promise<THREE.CanvasTexture | null>>();
+  private pdfRenderLock: Promise<void> = Promise.resolve();
   private thumbCache = new Map<number, string>();
   private thumbQueue: Array<{
     pageNum: number;
@@ -194,9 +218,9 @@ export class PdfBookSession {
     maxAnisotropy?: number;
     targetWidth?: number;
   }) {
-    this.maxCacheEntries = options?.maxCacheEntries ?? 10;
+    this.maxCacheEntries = options?.maxCacheEntries ?? 8;
     this.maxAnisotropy = options?.maxAnisotropy ?? 16;
-    this.targetWidth = options?.targetWidth ?? 2048;
+    this.targetWidth = options?.targetWidth ?? 1680;
   }
 
   public async load(pdfBlob: Blob): Promise<{
@@ -269,6 +293,15 @@ export class PdfBookSession {
     }
   }
 
+  private runSerializedPdfWork<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.pdfRenderLock.then(fn, fn);
+    this.pdfRenderLock = run.then(
+      () => undefined,
+      () => undefined
+    );
+    return run;
+  }
+
   private async drawReverseBleedThrough(
     targetCtx: CanvasRenderingContext2D,
     targetW: number,
@@ -281,18 +314,18 @@ export class PdfBookSession {
 
     try {
       const revPage = await this.pdf.getPage(reversePageNum);
-      if (this.isDisposed) {
-        revPage.cleanup();
-        return;
-      }
+      if (this.isDisposed) return;
       const baseVp = revPage.getViewport({ scale: 1 });
-      const lowScale = clamp(320 / Math.max(baseVp.width, 1), 0.25, 0.75);
+      const lowScale = clamp(280 / Math.max(baseVp.width, 1), 0.22, 0.65);
       const vp = revPage.getViewport({ scale: lowScale });
 
       const scratch = document.createElement('canvas');
       scratch.width = Math.max(1, Math.round(vp.width));
       scratch.height = Math.max(1, Math.round(vp.height));
-      const sCtx = scratch.getContext('2d');
+      const sCtx = scratch.getContext('2d', {
+        alpha: false,
+        willReadFrequently: true,
+      });
       if (sCtx) {
         sCtx.fillStyle = '#ffffff';
         sCtx.fillRect(0, 0, scratch.width, scratch.height);
@@ -303,14 +336,13 @@ export class PdfBookSession {
         }).promise;
 
         targetCtx.save();
-        targetCtx.globalAlpha = 0.025;
+        targetCtx.globalAlpha = 0.024;
         targetCtx.globalCompositeOperation = 'multiply';
         targetCtx.translate(targetW, 0);
         targetCtx.scale(-1, 1);
         targetCtx.drawImage(scratch, 0, 0, targetW, targetH);
         targetCtx.restore();
       }
-      revPage.cleanup();
       scratch.width = 0;
       scratch.height = 0;
     } catch {
@@ -323,144 +355,151 @@ export class PdfBookSession {
     side: PageSide,
     key: string
   ): Promise<THREE.CanvasTexture | null> {
-    if (this.isDisposed || !this.pdf) return null;
+    return this.runSerializedPdfWork(async () => {
+      if (this.isDisposed || !this.pdf) return null;
 
-    const page = await this.pdf.getPage(pageNum);
-    if (this.isDisposed) {
-      page.cleanup();
-      return null;
-    }
+      const existing = this.cache.get(key);
+      if (existing) {
+        existing.lastUsed = ++this.tickCounter;
+        return existing.texture;
+      }
 
-    const baseViewport = page.getViewport({ scale: 1 });
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const maxCap = window.innerWidth < 760 ? 1720 : 2400;
-    const effectiveWidth = Math.min(this.targetWidth * Math.min(dpr, 1.35), maxCap);
-    const scale = clamp(
-      effectiveWidth / Math.max(baseViewport.width, 1),
-      1.1,
-      4.0
-    );
-    const viewport = page.getViewport({ scale });
+      const page = await this.pdf.getPage(pageNum);
+      if (this.isDisposed) return null;
 
-    const pageW = Math.max(1, Math.round(viewport.width));
-    const pageH = Math.max(1, Math.round(viewport.height));
+      const baseViewport = page.getViewport({ scale: 1 });
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      const maxCap = window.innerWidth < 760 ? 1440 : 1760;
+      const effectiveWidth = Math.min(
+        this.targetWidth * Math.min(dpr, 1.15),
+        maxCap
+      );
+      const scale = clamp(
+        effectiveWidth / Math.max(baseViewport.width, 1),
+        1.1,
+        3.2
+      );
+      const viewport = page.getViewport({ scale });
 
-    // Step 1: Render crisp PDF ink onto a pure white scratch canvas
-    const inkCanvas = document.createElement('canvas');
-    inkCanvas.width = pageW;
-    inkCanvas.height = pageH;
-    const inkCtx = inkCanvas.getContext('2d', {
-      alpha: false,
-      willReadFrequently: true,
+      const pageW = Math.max(1, Math.round(viewport.width));
+      const pageH = Math.max(1, Math.round(viewport.height));
+
+      // Step 1: Render crisp PDF ink onto a CPU-backed scratch canvas
+      const inkCanvas = document.createElement('canvas');
+      inkCanvas.width = pageW;
+      inkCanvas.height = pageH;
+      const inkCtx = inkCanvas.getContext('2d', {
+        alpha: false,
+        willReadFrequently: true,
+      });
+      if (!inkCtx) return null;
+
+      inkCtx.fillStyle = '#ffffff';
+      inkCtx.fillRect(0, 0, pageW, pageH);
+      await page.render({ canvas: inkCanvas, canvasContext: inkCtx, viewport })
+        .promise;
+
+      if (this.isDisposed) {
+        inkCanvas.width = 0;
+        inkCanvas.height = 0;
+        return null;
+      }
+
+      // Gently enhance neutral ink contrast without thickening thin glyph counters
+      enhancePrintInkContrast(inkCtx, pageW, pageH);
+
+      // Step 2: Stamp authentic cotton-rag book paper texture onto the final CPU canvas
+      const finalCanvas = document.createElement('canvas');
+      finalCanvas.width = pageW;
+      finalCanvas.height = pageH;
+      const ctx = finalCanvas.getContext('2d', {
+        alpha: false,
+        willReadFrequently: true,
+      });
+      if (!ctx) {
+        inkCanvas.width = 0;
+        inkCanvas.height = 0;
+        return null;
+      }
+
+      const paperTile = getRealBookPaperCanvas();
+      ctx.save();
+      // Mirror paper texture on left vs right pages so no two facing pages share identical grain!
+      if (side === 'left') {
+        ctx.translate(pageW, 0);
+        ctx.scale(-1, 1);
+      }
+      ctx.drawImage(paperTile, 0, 0, pageW, pageH);
+      ctx.restore();
+
+      // Step 3: Subtle 2.4% reverse-side paper ink bleed-through (serialized inside same lock!)
+      await this.drawReverseBleedThrough(ctx, pageW, pageH, pageNum);
+
+      if (this.isDisposed) {
+        inkCanvas.width = 0;
+        inkCanvas.height = 0;
+        finalCanvas.width = 0;
+        finalCanvas.height = 0;
+        return null;
+      }
+
+      // Step 4: Multiply crisp black PDF ink directly INTO the real book paper texture!
+      ctx.save();
+      ctx.globalCompositeOperation = 'multiply';
+      ctx.drawImage(inkCanvas, 0, 0);
+      ctx.restore();
+
+      inkCanvas.width = 0;
+      inkCanvas.height = 0;
+
+      // Step 5: Organic curved spine-valley fold shadow along inner binding edge
+      const gutterWidth = Math.round(pageW * 0.11);
+      if (side === 'left') {
+        const grad = ctx.createLinearGradient(pageW - gutterWidth, 0, pageW, 0);
+        grad.addColorStop(0, 'rgba(26, 19, 12, 0)');
+        grad.addColorStop(0.5, 'rgba(26, 19, 12, 0.045)');
+        grad.addColorStop(0.8, 'rgba(20, 14, 8, 0.17)');
+        grad.addColorStop(0.94, 'rgba(14, 9, 5, 0.32)');
+        grad.addColorStop(1, 'rgba(10, 6, 3, 0.44)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(pageW - gutterWidth, 0, gutterWidth, pageH);
+      } else if (side === 'right') {
+        const grad = ctx.createLinearGradient(0, 0, gutterWidth, 0);
+        grad.addColorStop(0, 'rgba(10, 6, 3, 0.44)');
+        grad.addColorStop(0.06, 'rgba(14, 9, 5, 0.32)');
+        grad.addColorStop(0.2, 'rgba(20, 14, 8, 0.17)');
+        grad.addColorStop(0.5, 'rgba(26, 19, 12, 0.045)');
+        grad.addColorStop(1, 'rgba(26, 19, 12, 0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, gutterWidth, pageH);
+      } else {
+        const singleGutter = Math.round(pageW * 0.06);
+        const grad = ctx.createLinearGradient(0, 0, singleGutter, 0);
+        grad.addColorStop(0, 'rgba(16, 11, 6, 0.22)');
+        grad.addColorStop(0.45, 'rgba(22, 15, 8, 0.04)');
+        grad.addColorStop(1, 'rgba(22, 15, 8, 0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, singleGutter, pageH);
+      }
+
+      // True hardware anisotropic trilinear mipmaps paired with -0.58 LOD bias in shader:
+      // completely eliminates 1x thin-line "maze" aliasing while staying razor-sharp at 1x & zoom!
+      const texture = new THREE.CanvasTexture(finalCanvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.anisotropy = this.maxAnisotropy;
+      texture.generateMipmaps = true;
+      texture.minFilter = THREE.LinearMipmapLinearFilter;
+      texture.magFilter = THREE.LinearFilter;
+      texture.needsUpdate = true;
+
+      this.cache.set(key, {
+        texture,
+        lastUsed: ++this.tickCounter,
+      });
+      this.evictOldEntries();
+
+      return texture;
     });
-    if (!inkCtx) {
-      page.cleanup();
-      return null;
-    }
-
-    inkCtx.fillStyle = '#ffffff';
-    inkCtx.fillRect(0, 0, pageW, pageH);
-    await page.render({ canvas: inkCanvas, canvasContext: inkCtx, viewport }).promise;
-    page.cleanup();
-
-    if (this.isDisposed) {
-      inkCanvas.width = 0;
-      inkCanvas.height = 0;
-      return null;
-    }
-
-    // Sharpen thin letterpress ink strokes cleanly before compositing onto paper
-    enhancePrintInkContrast(inkCtx, pageW, pageH);
-
-    // Step 2: Stamp authentic cotton-rag book paper texture onto the final canvas
-    const finalCanvas = document.createElement('canvas');
-    finalCanvas.width = pageW;
-    finalCanvas.height = pageH;
-    const ctx = finalCanvas.getContext('2d', { alpha: false });
-    if (!ctx) {
-      inkCanvas.width = 0;
-      inkCanvas.height = 0;
-      return null;
-    }
-
-    const paperTile = getRealBookPaperCanvas();
-    ctx.save();
-    // Mirror paper texture on left vs right pages so no two facing pages share identical grain!
-    if (side === 'left') {
-      ctx.translate(pageW, 0);
-      ctx.scale(-1, 1);
-    }
-    ctx.drawImage(paperTile, 0, 0, pageW, pageH);
-    ctx.restore();
-
-    // Step 3: Subtle 2.5% reverse-side paper ink bleed-through
-    await this.drawReverseBleedThrough(ctx, pageW, pageH, pageNum);
-
-    if (this.isDisposed) {
-      inkCanvas.width = 0;
-      inkCanvas.height = 0;
-      finalCanvas.width = 0;
-      finalCanvas.height = 0;
-      return null;
-    }
-
-    // Step 4: Multiply crisp black PDF ink directly INTO the real book paper texture!
-    // White PDF backgrounds vanish cleanly into our tactile cotton-rag paper!
-    ctx.save();
-    ctx.globalCompositeOperation = 'multiply';
-    ctx.drawImage(inkCanvas, 0, 0);
-    ctx.restore();
-
-    inkCanvas.width = 0;
-    inkCanvas.height = 0;
-
-    // Step 5: Organic curved spine-valley fold shadow along inner binding edge
-    const gutterWidth = Math.round(pageW * 0.11);
-    if (side === 'left') {
-      const grad = ctx.createLinearGradient(pageW - gutterWidth, 0, pageW, 0);
-      grad.addColorStop(0, 'rgba(26, 19, 12, 0)');
-      grad.addColorStop(0.5, 'rgba(26, 19, 12, 0.045)');
-      grad.addColorStop(0.8, 'rgba(20, 14, 8, 0.17)');
-      grad.addColorStop(0.94, 'rgba(14, 9, 5, 0.32)');
-      grad.addColorStop(1, 'rgba(10, 6, 3, 0.44)');
-      ctx.fillStyle = grad;
-      ctx.fillRect(pageW - gutterWidth, 0, gutterWidth, pageH);
-    } else if (side === 'right') {
-      const grad = ctx.createLinearGradient(0, 0, gutterWidth, 0);
-      grad.addColorStop(0, 'rgba(10, 6, 3, 0.44)');
-      grad.addColorStop(0.06, 'rgba(14, 9, 5, 0.32)');
-      grad.addColorStop(0.2, 'rgba(20, 14, 8, 0.17)');
-      grad.addColorStop(0.5, 'rgba(26, 19, 12, 0.045)');
-      grad.addColorStop(1, 'rgba(26, 19, 12, 0)');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, gutterWidth, pageH);
-    } else {
-      const singleGutter = Math.round(pageW * 0.06);
-      const grad = ctx.createLinearGradient(0, 0, singleGutter, 0);
-      grad.addColorStop(0, 'rgba(16, 11, 6, 0.22)');
-      grad.addColorStop(0.45, 'rgba(22, 15, 8, 0.04)');
-      grad.addColorStop(1, 'rgba(22, 15, 8, 0)');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, singleGutter, pageH);
-    }
-
-    // Disable blurry auto box-mipmaps — paired with our 4-tap RGSS supersampling shader
-    // on full-resolution Mip 0 for 100% uniform print sharpness across the entire page!
-    const texture = new THREE.CanvasTexture(finalCanvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    texture.anisotropy = this.maxAnisotropy;
-    texture.generateMipmaps = false;
-    texture.minFilter = THREE.LinearFilter;
-    texture.magFilter = THREE.LinearFilter;
-    texture.needsUpdate = true;
-
-    this.cache.set(key, {
-      texture,
-      lastUsed: ++this.tickCounter,
-    });
-    this.evictOldEntries();
-
-    return texture;
   }
 
   public prefetchPages(pages: Array<{ page: number; side: PageSide }>): void {
@@ -570,6 +609,18 @@ export class PdfBookSession {
     });
   }
 
+  private findCachedPageCanvas(pageNum: number): HTMLCanvasElement | null {
+    const sides: PageSide[] = ['right', 'left', 'single'];
+    for (const side of sides) {
+      const entry = this.cache.get(this.cacheKey(pageNum, side));
+      if (entry && entry.texture.image instanceof HTMLCanvasElement) {
+        const img = entry.texture.image;
+        if (img.width > 0 && img.height > 0) return img;
+      }
+    }
+    return null;
+  }
+
   private async processThumbQueue(): Promise<void> {
     if (this.thumbProcessing) return;
     this.thumbProcessing = true;
@@ -586,55 +637,84 @@ export class PdfBookSession {
         }
 
         let dataUrl: string | null = null;
-        try {
-          const page = await this.pdf.getPage(job.pageNum);
-          if (this.isDisposed || job.callbacks.size === 0) {
-            page.cleanup();
-            continue;
-          }
 
-          const baseVp = page.getViewport({ scale: 1 });
-          const scale = clamp(
-            job.thumbWidth / Math.max(baseVp.width, 1),
-            0.16,
-            1.1
-          );
-          const viewport = page.getViewport({ scale });
-
-          if (!this.thumbCanvas) {
-            this.thumbCanvas = document.createElement('canvas');
-          }
-          const canvas = this.thumbCanvas;
-          canvas.width = Math.max(1, Math.round(viewport.width));
-          canvas.height = Math.max(1, Math.round(viewport.height));
-          const ctx = canvas.getContext('2d', {
-            alpha: false,
-            willReadFrequently: false,
-          });
-
-          if (ctx) {
-            ctx.fillStyle = '#faf7f0';
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-            const renderTask = page.render({
-              canvas,
-              canvasContext: ctx,
-              viewport,
+        // Fast path: if this page is already rendered for the 3D reader, downscale on CPU in < 1ms!
+        const existingCanvas = this.findCachedPageCanvas(job.pageNum);
+        if (existingCanvas) {
+          try {
+            if (!this.thumbCanvas) {
+              this.thumbCanvas = document.createElement('canvas');
+            }
+            const ratio =
+              existingCanvas.height / Math.max(existingCanvas.width, 1);
+            const tw = Math.max(60, Math.round(job.thumbWidth));
+            const th = Math.max(80, Math.round(tw * ratio));
+            this.thumbCanvas.width = tw;
+            this.thumbCanvas.height = th;
+            const ctx = this.thumbCanvas.getContext('2d', {
+              alpha: false,
+              willReadFrequently: true,
             });
-            this.activeThumbRenderTask = renderTask;
-            try {
-              await renderTask.promise;
-            } finally {
-              this.activeThumbRenderTask = null;
+            if (ctx) {
+              ctx.fillStyle = '#faf7f0';
+              ctx.fillRect(0, 0, tw, th);
+              ctx.drawImage(existingCanvas, 0, 0, tw, th);
+              dataUrl = this.thumbCanvas.toDataURL('image/jpeg', 0.78);
             }
-
-            if (!this.isDisposed && job.callbacks.size > 0) {
-              dataUrl = canvas.toDataURL('image/webp', 0.72);
-            }
+          } catch {
+            dataUrl = null;
           }
-          page.cleanup();
-        } catch {
-          dataUrl = null;
+        } else {
+          // Slow path: strictly serialized CPU-only PDF.js render (never touches GPU / D3D11!)
+          dataUrl = await this.runSerializedPdfWork(async () => {
+            if (this.isDisposed || !this.pdf || job.callbacks.size === 0) {
+              return null;
+            }
+            try {
+              const page = await this.pdf.getPage(job.pageNum);
+              if (this.isDisposed || job.callbacks.size === 0) return null;
+
+              const baseVp = page.getViewport({ scale: 1 });
+              const scale = clamp(
+                job.thumbWidth / Math.max(baseVp.width, 1),
+                0.16,
+                1.0
+              );
+              const viewport = page.getViewport({ scale });
+
+              if (!this.thumbCanvas) {
+                this.thumbCanvas = document.createElement('canvas');
+              }
+              const canvas = this.thumbCanvas;
+              canvas.width = Math.max(1, Math.round(viewport.width));
+              canvas.height = Math.max(1, Math.round(viewport.height));
+              const ctx = canvas.getContext('2d', {
+                alpha: false,
+                willReadFrequently: true,
+              });
+              if (!ctx) return null;
+
+              ctx.fillStyle = '#faf7f0';
+              ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+              const renderTask = page.render({
+                canvas,
+                canvasContext: ctx,
+                viewport,
+              });
+              this.activeThumbRenderTask = renderTask;
+              try {
+                await renderTask.promise;
+              } finally {
+                this.activeThumbRenderTask = null;
+              }
+
+              if (this.isDisposed || job.callbacks.size === 0) return null;
+              return canvas.toDataURL('image/jpeg', 0.78);
+            } catch {
+              return null;
+            }
+          });
         }
 
         if (dataUrl && !this.isDisposed) {
@@ -647,17 +727,13 @@ export class PdfBookSession {
           for (const cb of job.callbacks) cb(dataUrl);
         }
 
-        // Yield briefly between thumbnails so WebGL & browser compositor stay smooth and crash-free
+        // Gentle yield between thumbnails so the UI & WebGL stay silky smooth
         if (!this.isDisposed && this.thumbQueue.length > 0) {
-          await new Promise<void>((r) => window.setTimeout(r, 24));
+          await new Promise<void>((r) => window.setTimeout(r, 28));
         }
       }
     } finally {
       this.thumbProcessing = false;
-      if (this.thumbCanvas && this.thumbQueue.length === 0) {
-        this.thumbCanvas.width = 0;
-        this.thumbCanvas.height = 0;
-      }
     }
   }
 
