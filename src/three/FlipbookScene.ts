@@ -44,12 +44,14 @@ const REST_SEG_X = 32;
 const REST_SEG_Y = 10;
 
 /**
- * Sculpted open-book "seagull-wing" arch curve tuned for uniform whole-page text clarity
- * with a distinct center spine valley and curved fanned outer page stacks.
+ * Realistic lay-flat open-book curve: a soft authentic dip right at the center spine crease,
+ * transitioning smoothly into a nearly flat readable page surface with minimal foreshortening.
  */
 function organicPageArch(u: number): number {
   const s = clamp(u, 0, 1);
-  return Math.sin(Math.pow(s, 0.64) * Math.PI) * 0.175 + 0.015;
+  const spineRise = 1 - Math.exp(-s * 11.5);
+  const outerRelax = Math.pow(s, 3.2) * 0.018;
+  return spineRise * 0.056 - outerRelax + 0.012;
 }
 
 /**
@@ -228,6 +230,7 @@ export class FlipbookScene {
   private rafId: number | null = null;
   private lastFrameTime = 0;
   private idleAnimationPaused = false;
+  private openEntrance = 0;
   private isDisposed = false;
   private resizeObserver: ResizeObserver;
   private disposables: Array<{ dispose: () => void }> = [];
@@ -238,7 +241,8 @@ export class FlipbookScene {
     session: PdfBookSession,
     initialTheme: ShelfTheme,
     initialPage: number,
-    callbacks: FlipbookSceneCallbacks = {}
+    callbacks: FlipbookSceneCallbacks = {},
+    ownerName = ''
   ) {
     this.container = container;
     this.book = book;
@@ -273,7 +277,7 @@ export class FlipbookScene {
       alpha: false,
       powerPreference: 'default',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
     this.renderer.setSize(width, height);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -354,7 +358,7 @@ export class FlipbookScene {
       this.fillLight
     );
 
-    // PBR procedural textures (Option A archival inside endpaper + Ex Libris bookplate + cloth board bump)
+    // PBR procedural textures (archival inside endpaper + personalized bookplate + cloth board bump)
     const bindingPalette = pickBookBindingPalette(
       this.book.id + this.book.title
     );
@@ -365,7 +369,8 @@ export class FlipbookScene {
       this.book.title,
       this.book.author,
       this.pageCount,
-      bindingPalette
+      bindingPalette,
+      ownerName
     );
     this.contactShadowTex = createSoftContactShadowTexture();
     this.disposables.push(
@@ -379,9 +384,11 @@ export class FlipbookScene {
     this.buildBookGeometry();
     this.scene.add(this.bookGroup);
 
-    // Upright framing aligned cleanly near the top viewport edge without cropping the page top
-    this.bookGroup.rotation.x = -0.052;
-    this.bookGroup.position.y = 0.014;
+    // Start gently scaled/tilted so opening into the 3D reader settles smoothly onto the reading desk
+    this.bookGroup.rotation.x = -0.16;
+    this.bookGroup.position.y = -0.08;
+    this.bookGroup.position.z = -0.28;
+    this.bookGroup.scale.setScalar(0.92);
 
     this.updateCameraFraming(width, height);
     this.setLightingMode(this.lightingMode);
@@ -1742,7 +1749,9 @@ export class FlipbookScene {
       Math.abs(this.targetHoverCurlNext - this.hoverCurlNext) > 0.002 ||
       Math.abs(this.targetHoverCurlPrev - this.hoverCurlPrev) > 0.002;
 
+    const isEntering = this.openEntrance < 1;
     const isInteracting =
+      isEntering ||
       this.isFlipping ||
       this.isDraggingTurn ||
       hoverAnimating ||
@@ -1769,6 +1778,19 @@ export class FlipbookScene {
     }
 
     let needsMoreFrames = ambienceAnimating;
+
+    // Silky book-settle opening entrance animation (~440ms cubic ease-out)
+    if (this.openEntrance < 1) {
+      this.openEntrance = Math.min(1, this.openEntrance + dt / 0.44);
+      const ease = 1 - Math.pow(1 - this.openEntrance, 3);
+      this.bookGroup.rotation.x = THREE.MathUtils.lerp(-0.16, -0.042, ease);
+      this.bookGroup.position.y = THREE.MathUtils.lerp(-0.08, 0.014, ease);
+      this.bookGroup.position.z = THREE.MathUtils.lerp(-0.28, 0, ease);
+      this.bookGroup.scale.setScalar(THREE.MathUtils.lerp(0.92, 1.0, ease));
+      if (this.openEntrance < 1) {
+        needsMoreFrames = true;
+      }
+    }
 
     // Smoothly animate tactile 3D edge-hover curl on left / right resting pages
     if (!this.isFlipping && !this.isDraggingTurn) {

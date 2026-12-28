@@ -13,6 +13,7 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   lightingMode: 'room',
   paperWarmth: 0.06,
   roomLight: 0.72,
+  ownerName: '',
 };
 
 /**
@@ -121,6 +122,7 @@ export async function getPreferences(): Promise<AppPreferences> {
   const lightingMode = map.get('lightingMode');
   const paperWarmth = map.get('paperWarmth');
   const roomLight = map.get('roomLight');
+  const ownerName = map.get('ownerName');
 
   return {
     theme,
@@ -140,6 +142,10 @@ export async function getPreferences(): Promise<AppPreferences> {
       typeof roomLight === 'number'
         ? Math.min(1, Math.max(0, roomLight))
         : DEFAULT_PREFERENCES.roomLight,
+    ownerName:
+      typeof ownerName === 'string'
+        ? ownerName.trim()
+        : DEFAULT_PREFERENCES.ownerName,
   };
 }
 
@@ -158,6 +164,9 @@ export async function savePreferences(
   }
   if (patch.roomLight !== undefined) {
     entries.push({ key: 'roomLight', value: patch.roomLight });
+  }
+  if (patch.ownerName !== undefined) {
+    entries.push({ key: 'ownerName', value: patch.ownerName.trim() });
   }
 
   if (entries.length > 0) {

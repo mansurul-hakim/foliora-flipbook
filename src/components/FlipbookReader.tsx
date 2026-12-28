@@ -241,6 +241,7 @@ function VirtualizedPagesGrid({
 interface FlipbookReaderProps {
   book: BookRecord;
   theme: ShelfTheme;
+  ownerName?: string;
   initialLightingMode: LightingMode;
   initialPaperWarmth: number;
   initialRoomLight: number;
@@ -269,6 +270,7 @@ function getLightingIcon(mode: LightingMode) {
 export function FlipbookReader({
   book,
   theme,
+  ownerName = '',
   initialLightingMode,
   initialPaperWarmth,
   initialRoomLight,
@@ -405,7 +407,8 @@ export function FlipbookReader({
               if (!cancelled) setReaderState(snapshot);
             },
             onUserActivity: wakeChrome,
-          }
+          },
+          ownerName
         );
 
         scene.setLightingMode(initialLightingMode);

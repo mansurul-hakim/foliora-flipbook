@@ -177,7 +177,10 @@ export function Bookshelf3D({
 
   return (
     <section className="shelf3d-wrapper" aria-label="Interactive 3D Bookshelf">
-      <div className="shelf3d-stage" id="bookshelf-3d-stage">
+      <div
+        className={`shelf3d-stage ${openingBook ? 'is-opening' : ''}`}
+        id="bookshelf-3d-stage"
+      >
         <div
           ref={containerRef}
           className="shelf3d-canvas-host"

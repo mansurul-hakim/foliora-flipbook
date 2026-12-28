@@ -2173,3 +2173,155 @@ button {
     border-radius: 13px;
   }
 }
+
+/* ==========================================================================
+   Personalized Owner Name Chip, Delete Confirmation Modal & Open Transition
+   ========================================================================== */
+
+.library-heading-block {
+  min-width: 0;
+}
+
+.library-heading-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.owner-name-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.28rem 0.68rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 0.76rem;
+  font-weight: 500;
+  transition: border-color 160ms ease, color 160ms ease, background 160ms ease;
+}
+
+.owner-name-chip:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.owner-name-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  max-width: 100%;
+}
+
+.owner-name-input {
+  width: 190px;
+  max-width: 56vw;
+  padding: 0.32rem 0.65rem;
+  font-size: 0.82rem;
+  border-radius: 9px;
+}
+
+.owner-name-action {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 8px;
+}
+
+.delete-confirm-panel {
+  max-width: 440px;
+  animation: modalPanelPop 190ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.delete-modal-heading-group {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.delete-modal-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: rgba(217, 79, 79, 0.14);
+  border: 1px solid rgba(217, 79, 79, 0.32);
+  color: var(--danger);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.delete-confirm-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.delete-confirm-lead {
+  margin: 0;
+  font-size: 0.94rem;
+  line-height: 1.5;
+  color: var(--text-primary);
+}
+
+.delete-confirm-book-name {
+  color: var(--accent);
+  word-break: break-word;
+}
+
+.delete-confirm-note {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.48;
+  color: var(--text-secondary);
+}
+
+.shelf3d-stage.is-opening .shelf3d-canvas-host {
+  transition: opacity 220ms ease-out 440ms;
+  opacity: 0.86;
+}
+
+.reader-overlay {
+  animation: readerOverlayEnter 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes readerOverlayEnter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modalPanelPop {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (max-width: 720px) {
+  .owner-name-form {
+    width: 100%;
+  }
+
+  .owner-name-input {
+    flex: 1 1 auto;
+    width: auto;
+    max-width: none;
+  }
+
+  .delete-confirm-panel {
+    max-width: 100%;
+  }
+}
+

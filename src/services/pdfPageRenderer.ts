@@ -168,13 +168,13 @@ function enhancePrintInkContrast(
       if (maxC - minC > 28) continue;
 
       const norm = maxC / 255;
-      // Gentle print gamma preserves crisp separation inside thin characters & tight tables
-      const darkened = Math.pow(norm, 1.36);
+      // Crisp letterpress print gamma preserves dark solid strokes on thin serif & Bengali hairlines
+      const darkened = Math.pow(norm, 1.48);
       const scale = norm > 0.001 ? darkened / norm : 0;
 
-      data[i] = Math.max(8, Math.round(r * scale));
-      data[i + 1] = Math.max(7, Math.round(g * scale));
-      data[i + 2] = Math.max(6, Math.round(b * scale));
+      data[i] = Math.max(6, Math.round(r * scale));
+      data[i + 1] = Math.max(5, Math.round(g * scale));
+      data[i + 2] = Math.max(4, Math.round(b * scale));
     }
 
     ctx.putImageData(img, 0, 0);
@@ -468,31 +468,31 @@ export class PdfBookSession {
       inkCanvas.width = 0;
       inkCanvas.height = 0;
 
-      // Step 5: Organic curved spine-valley fold shadow along inner binding edge
-      const gutterWidth = Math.round(pageW * 0.11);
+      // Step 5: Subtle realistic spine-crease shading calibrated for a lay-flat open book
+      const gutterWidth = Math.round(pageW * 0.075);
       if (side === 'left') {
         const grad = ctx.createLinearGradient(pageW - gutterWidth, 0, pageW, 0);
         grad.addColorStop(0, 'rgba(26, 19, 12, 0)');
-        grad.addColorStop(0.5, 'rgba(26, 19, 12, 0.045)');
-        grad.addColorStop(0.8, 'rgba(20, 14, 8, 0.17)');
-        grad.addColorStop(0.94, 'rgba(14, 9, 5, 0.32)');
-        grad.addColorStop(1, 'rgba(10, 6, 3, 0.44)');
+        grad.addColorStop(0.55, 'rgba(26, 19, 12, 0.03)');
+        grad.addColorStop(0.84, 'rgba(20, 14, 8, 0.13)');
+        grad.addColorStop(0.96, 'rgba(14, 9, 5, 0.24)');
+        grad.addColorStop(1, 'rgba(10, 6, 3, 0.34)');
         ctx.fillStyle = grad;
         ctx.fillRect(pageW - gutterWidth, 0, gutterWidth, pageH);
       } else if (side === 'right') {
         const grad = ctx.createLinearGradient(0, 0, gutterWidth, 0);
-        grad.addColorStop(0, 'rgba(10, 6, 3, 0.44)');
-        grad.addColorStop(0.06, 'rgba(14, 9, 5, 0.32)');
-        grad.addColorStop(0.2, 'rgba(20, 14, 8, 0.17)');
-        grad.addColorStop(0.5, 'rgba(26, 19, 12, 0.045)');
+        grad.addColorStop(0, 'rgba(10, 6, 3, 0.34)');
+        grad.addColorStop(0.04, 'rgba(14, 9, 5, 0.24)');
+        grad.addColorStop(0.16, 'rgba(20, 14, 8, 0.13)');
+        grad.addColorStop(0.45, 'rgba(26, 19, 12, 0.03)');
         grad.addColorStop(1, 'rgba(26, 19, 12, 0)');
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, gutterWidth, pageH);
       } else {
-        const singleGutter = Math.round(pageW * 0.06);
+        const singleGutter = Math.round(pageW * 0.045);
         const grad = ctx.createLinearGradient(0, 0, singleGutter, 0);
-        grad.addColorStop(0, 'rgba(16, 11, 6, 0.22)');
-        grad.addColorStop(0.45, 'rgba(22, 15, 8, 0.04)');
+        grad.addColorStop(0, 'rgba(16, 11, 6, 0.18)');
+        grad.addColorStop(0.5, 'rgba(22, 15, 8, 0.03)');
         grad.addColorStop(1, 'rgba(22, 15, 8, 0)');
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, singleGutter, pageH);

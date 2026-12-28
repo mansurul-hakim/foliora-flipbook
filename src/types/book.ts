@@ -47,6 +47,7 @@ export interface AppPreferences {
   lightingMode: LightingMode;
   paperWarmth: number; // 0 to 1
   roomLight: number; // 0 to 1 (fixed standard initial default: 0.72)
+  ownerName: string; // Optional reader name shown as "<Name>'s Personal Library"
 }
 
 export interface ScanProgress {

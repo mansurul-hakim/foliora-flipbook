@@ -347,7 +347,8 @@ export function createPaperSurfaceTexture(
   label?: string,
   author?: string,
   pageCount?: number,
-  bindingPalette?: { bg: string; accent: string; ink: string }
+  bindingPalette?: { bg: string; accent: string; ink: string },
+  ownerName?: string
 ): THREE.CanvasTexture {
   const width = label ? 1400 : 768;
   const height = label ? 2000 : 1080;
@@ -533,13 +534,23 @@ export function createPaperSurfaceTexture(
       ctx.fill();
       ctx.restore();
 
-      // Letterspaced universal "PERSONAL LIBRARY" bookplate heading
+      // Personalized "<Name>'s Personal Library" or universal "PERSONAL LIBRARY" bookplate heading
+      const cleanOwner = ownerName?.trim() ?? '';
+      const hasNonAsciiOwner = /[^\x20-\x7E]/.test(cleanOwner);
+      const bookplateHeading = cleanOwner
+        ? hasNonAsciiOwner
+          ? `${cleanOwner}'s Personal Library`
+          : `${cleanOwner.toUpperCase()}'S PERSONAL LIBRARY`
+        : 'P E R S O N A L   L I B R A R Y';
+
       ctx.fillStyle = accentColor;
-      ctx.globalAlpha = 0.74;
+      ctx.globalAlpha = 0.8;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.font = '600 22px "Inter", Georgia, serif';
-      ctx.fillText('P E R S O N A L   L I B R A R Y', cx, plateY + 210);
+      ctx.font = cleanOwner
+        ? '600 24px "Inter", "Noto Serif Bengali", Georgia, serif'
+        : '600 22px "Inter", Georgia, serif';
+      ctx.fillText(bookplateHeading, cx, plateY + 210, plateW - 150);
       ctx.globalAlpha = 1;
 
       // Fine ornament divider above title
@@ -927,7 +938,7 @@ export function applyRgssSharpTextShader(
     uInkDarken: { value: 0.32 },
   };
 
-  material.customProgramCacheKey = () => 'foliora_aniso_crisp_paper_v4';
+  material.customProgramCacheKey = () => 'foliora_aniso_crisp_paper_v5';
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uSharpen = uniforms.uSharpen;
     shader.uniforms.uPaperBright = uniforms.uPaperBright;
@@ -944,32 +955,43 @@ export function applyRgssSharpTextShader(
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <map_fragment>',
       `#ifdef USE_MAP
-        // Hardware anisotropic trilinear mipmap lookup with clean -0.58 LOD bias:
-        // completely eliminates 1x thin-line "maze" aliasing while staying razor-sharp at 1x & zoom!
+        // Hardware anisotropic trilinear mipmaps paired with minification-aware sub-pixel ink preservation:
+        // prevents thin serif & Bengali strokes from washing out into faint "chikon" gray at normal 1x distance!
         vec2 pxDx = dFdx( vMapUv );
         vec2 pxDy = dFdy( vMapUv );
+        float texFootprint = max( length( pxDx ), length( pxDy ) ) * 1600.0;
+        float minifyFactor = smoothstep( 1.05, 2.55, texFootprint );
 
-        vec4 baseSample = texture2D( map, vMapUv, -0.58 );
-        vec4 sA = texture2D( map, vMapUv + pxDx * 0.28 + pxDy * 0.14, -0.45 );
-        vec4 sB = texture2D( map, vMapUv - pxDx * 0.28 - pxDy * 0.14, -0.45 );
-        vec4 sC = texture2D( map, vMapUv - pxDx * 0.14 + pxDy * 0.28, -0.45 );
-        vec4 sD = texture2D( map, vMapUv + pxDx * 0.14 - pxDy * 0.28, -0.45 );
+        vec4 baseSample = texture2D( map, vMapUv, -0.76 );
+        vec4 sA = texture2D( map, vMapUv + pxDx * 0.26 + pxDy * 0.13, -0.62 );
+        vec4 sB = texture2D( map, vMapUv - pxDx * 0.26 - pxDy * 0.13, -0.62 );
+        vec4 sC = texture2D( map, vMapUv - pxDx * 0.13 + pxDy * 0.26, -0.62 );
+        vec4 sD = texture2D( map, vMapUv + pxDx * 0.13 - pxDy * 0.26, -0.62 );
 
         vec3 softAvg = ( sA.rgb + sB.rgb + sC.rgb + sD.rgb ) * 0.25;
-        // Edge-safe subtle unsharp mask (clamped to prevent white halos or stroke merging)
-        vec3 detail = clamp( baseSample.rgb - softAvg, vec3( -0.18 ), vec3( 0.18 ) );
-        vec3 sharpCol = clamp( baseSample.rgb + detail * ( uSharpen * 0.65 ), 0.0, 1.0 );
+        vec3 minTap = min( baseSample.rgb, min( min( sA.rgb, sB.rgb ), min( sC.rgb, sD.rgb ) ) );
 
-        // Clean letterpress ink depth without thickening thin glyph counters
+        // Edge-safe unsharp mask that crisps letter outlines without white halos
+        vec3 detail = clamp( baseSample.rgb - softAvg, vec3( -0.22 ), vec3( 0.22 ) );
+        vec3 sharpCol = clamp( baseSample.rgb + detail * ( uSharpen * 0.78 ), 0.0, 1.0 );
+
+        // Sub-pixel stroke-weight restoration ONLY on minified ink edges (fades cleanly to 0 when zoomed in!)
+        float avgLuma = dot( softAvg, vec3( 0.2126, 0.7152, 0.0722 ) );
+        float minLuma = dot( minTap, vec3( 0.2126, 0.7152, 0.0722 ) );
+        float edgeContrast = clamp( ( avgLuma - minLuma ) * 2.4, 0.0, 1.0 );
+        sharpCol = mix( sharpCol, min( sharpCol, minTap ), minifyFactor * edgeContrast * 0.34 );
+
+        // Rich letterpress ink depth covering minified light-gray anti-aliased strokes too
         float pageLuma = dot( sharpCol, vec3( 0.2126, 0.7152, 0.0722 ) );
-        float inkMask = 1.0 - smoothstep( 0.08, 0.64, pageLuma );
-        float paperMask = smoothstep( 0.58, 0.90, pageLuma );
-        sharpCol = mix( sharpCol, pow( max( sharpCol, vec3( 0.0001 ) ), vec3( 1.0 + uInkDarken * 0.72 ) ), inkMask );
+        float inkMask = 1.0 - smoothstep( 0.05, 0.85, pageLuma );
+        float paperMask = smoothstep( 0.66, 0.92, pageLuma );
+        float inkGamma = 1.0 + uInkDarken * ( 0.92 + 0.56 * minifyFactor );
+        sharpCol = mix( sharpCol, pow( max( sharpCol, vec3( 0.0001 ) ), vec3( inkGamma ) ), inkMask );
 
-        // Highlight-safe paper lift that preserves authentic cotton-rag paper texture across all themes
-        float softLift = clamp( uPaperBright * 0.72, 0.0, 0.18 );
+        // Highlight-safe paper luminosity lift that keeps real cotton-rag paper texture visible in all 3 themes
+        float softLift = clamp( uPaperBright * 0.68, 0.0, 0.16 );
         vec3 liftedPaper = 1.0 - ( 1.0 - sharpCol ) * ( 1.0 - softLift );
-        sharpCol = mix( sharpCol, clamp( liftedPaper, 0.0, 0.965 ), paperMask );
+        sharpCol = mix( sharpCol, clamp( liftedPaper, 0.0, 0.96 ), paperMask );
 
         diffuseColor *= vec4( sharpCol, baseSample.a );
       #endif`

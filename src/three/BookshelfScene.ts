@@ -77,7 +77,6 @@ export class BookshelfScene {
   private ambientLight: THREE.HemisphereLight;
   private keyLight: THREE.DirectionalLight;
   private fillLight: THREE.DirectionalLight;
-  private rimLight: THREE.PointLight;
 
   // Shared PBR materials & textures
   private woodTex: THREE.CanvasTexture;
@@ -85,7 +84,6 @@ export class BookshelfScene {
   private woodMat: THREE.MeshStandardMaterial;
   private lipWoodMat: THREE.MeshStandardMaterial;
   private backPanelMat: THREE.MeshStandardMaterial;
-  private shelfGlowMat: THREE.MeshBasicMaterial;
   private linenBumpTex: THREE.CanvasTexture;
   private paperEdgeTex: THREE.CanvasTexture;
   private paperSurfaceTex: THREE.CanvasTexture;
@@ -111,8 +109,12 @@ export class BookshelfScene {
   private targetScrollY = 0;
   private maxScrollY = 0;
 
-  // Opening animation state
+  // Opening animation state (captured live from current hover pose for zero-snap continuity)
   private openingEntry: BookMeshEntry | null = null;
+  private openingStartPos = new THREE.Vector3();
+  private openingStartRotY = 0;
+  private openingStartRotX = 0;
+  private openingStartCoverRotY = 0;
   private openingProgress = 0;
   private openingActive = false;
   private openingCompleted = false;
@@ -168,17 +170,17 @@ export class BookshelfScene {
     this.camera = new THREE.PerspectiveCamera(35, width / height, 0.1, 60);
     this.updateCameraFraming(width, height);
 
-    // Balanced studio directional key + soft gallery shadow + fill + gentle wood rim light
+    // Clean, even ambient + directional studio lighting (no overhead glowing bulb or LED strip!)
     this.ambientLight = new THREE.HemisphereLight(
       palette.ambientColor,
       palette.background,
-      palette.ambientIntensity
+      palette.ambientIntensity * 1.12
     );
     this.scene.add(this.ambientLight);
 
     this.keyLight = new THREE.DirectionalLight(
       palette.keyLightColor,
-      palette.keyLightIntensity
+      palette.keyLightIntensity * 1.06
     );
     this.keyLight.position.set(-4.2, 6.2, 7.2);
     this.keyLight.castShadow = true;
@@ -196,18 +198,10 @@ export class BookshelfScene {
 
     this.fillLight = new THREE.DirectionalLight(
       palette.fillLightColor,
-      palette.fillLightIntensity
+      palette.fillLightIntensity * 1.08
     );
     this.fillLight.position.set(5.4, 2.4, 5.8);
     this.scene.add(this.fillLight);
-
-    this.rimLight = new THREE.PointLight(
-      palette.rimLightColor,
-      palette.rimLightIntensity,
-      16
-    );
-    this.rimLight.position.set(0, 2.4, 4.2);
-    this.scene.add(this.rimLight);
 
     // Shared procedural PBR textures & materials (plain natural woody back panel across all 3 themes!)
     this.woodTex = createWoodTexture(
@@ -237,11 +231,6 @@ export class BookshelfScene {
       map: this.backPanelTex,
       roughness: 0.82,
       metalness: 0.02,
-    });
-    this.shelfGlowMat = new THREE.MeshBasicMaterial({
-      color: initialTheme === 'warm-wooden' ? 0xffdfb0 : 0xfff8eb,
-      transparent: true,
-      opacity: initialTheme === 'warm-wooden' ? 0.36 : 0.22,
     });
 
     this.linenBumpTex = createLinenClothBumpTexture();
@@ -311,14 +300,12 @@ export class BookshelfScene {
 
     this.ambientLight.color.setHex(palette.ambientColor);
     this.ambientLight.groundColor.setHex(palette.background);
-    this.ambientLight.intensity = palette.ambientIntensity;
+    this.ambientLight.intensity = palette.ambientIntensity * 1.12;
 
     this.keyLight.color.setHex(palette.keyLightColor);
-    this.keyLight.intensity = palette.keyLightIntensity;
+    this.keyLight.intensity = palette.keyLightIntensity * 1.06;
     this.fillLight.color.setHex(palette.fillLightColor);
-    this.fillLight.intensity = palette.fillLightIntensity;
-    this.rimLight.color.setHex(palette.rimLightColor);
-    this.rimLight.intensity = palette.rimLightIntensity;
+    this.fillLight.intensity = palette.fillLightIntensity * 1.08;
 
     const oldWood = this.woodTex;
     const oldBack = this.backPanelTex;
@@ -346,19 +333,6 @@ export class BookshelfScene {
     this.backPanelMat.map = this.backPanelTex;
     this.backPanelMat.needsUpdate = true;
 
-    this.shelfGlowMat.color.setHex(
-      theme === 'warm-wooden' ? 0xffdfb0 : 0xfff8eb
-    );
-    this.shelfGlowMat.opacity = theme === 'warm-wooden' ? 0.36 : 0.22;
-    this.shelfGlowMat.needsUpdate = true;
-
-    for (const child of this.shelfGroup.children) {
-      if (child instanceof THREE.PointLight) {
-        child.color.setHex(theme === 'warm-wooden' ? 0xffe0b2 : 0xfff8eb);
-        child.intensity = theme === 'warm-wooden' ? 0.82 : 0.42;
-      }
-    }
-
     oldWood.dispose();
     oldBack.dispose();
 
@@ -383,6 +357,10 @@ export class BookshelfScene {
     if (!entry) return;
 
     this.openingEntry = entry;
+    this.openingStartPos.copy(entry.root.position);
+    this.openingStartRotY = entry.root.rotation.y;
+    this.openingStartRotX = entry.root.rotation.x;
+    this.openingStartCoverRotY = entry.frontCoverPivot.rotation.y;
     this.openingActive = true;
     this.openingCompleted = false;
     this.openingProgress = 0;
@@ -539,7 +517,7 @@ export class BookshelfScene {
     crownLip.position.set(0, topY + 0.25, SHELF_DEPTH / 2 + 0.26);
     this.shelfGroup.add(crownLip);
 
-    // Horizontal solid wooden shelf planks with highlighted front bullnose & recessed gallery light strip
+    // Horizontal solid wooden shelf planks with highlighted front bullnose trim (clean, natural wood without LED strip glare!)
     const plankGeo = new THREE.BoxGeometry(
       innerWidth + 0.06,
       SHELF_THICKNESS,
@@ -563,26 +541,6 @@ export class BookshelfScene {
         SHELF_DEPTH / 2 + 0.145
       );
       this.shelfGroup.add(trim);
-
-      // Soft warm recessed under-cabinet LED light bar illuminating the bay below
-      const ceilingY = row === 0 ? topY - 0.01 : topY - row * ROW_HEIGHT - SHELF_THICKNESS / 2 - 0.008;
-      const glowBarGeo = new THREE.PlaneGeometry(innerWidth - 0.4, 0.055);
-      const glowBar = new THREE.Mesh(glowBarGeo, this.shelfGlowMat);
-      glowBar.rotation.x = Math.PI / 2;
-      glowBar.position.set(0, ceilingY, 0.24);
-      this.shelfGroup.add(glowBar);
-
-      // Soft gallery bay fill light for first 3 visible rows (warms wood shelves without overexposing covers)
-      if (row < 3) {
-        const bayLight = new THREE.PointLight(
-          this.theme === 'warm-wooden' ? 0xffe0b2 : 0xfff8eb,
-          this.theme === 'warm-wooden' ? 0.82 : 0.42,
-          7.5,
-          1.6
-        );
-        bayLight.position.set(0, ceilingY - 0.16, 0.55);
-        this.shelfGroup.add(bayLight);
-      }
     }
 
     // Bottom architectural plinth
@@ -1062,9 +1020,8 @@ export class BookshelfScene {
     const scrollDiff = this.targetScrollY - this.scrollY;
     if (Math.abs(scrollDiff) > 0.002) {
       this.scrollY += scrollDiff * Math.min(1, dt * 11);
-      this.camera.position.y = -this.scrollY + 0.18;
-      this.camera.lookAt(0, -this.scrollY - 0.12, 0);
-      this.rimLight.position.y = 2.8 - this.scrollY;
+      this.camera.position.y = -this.scrollY + 0.14;
+      this.camera.lookAt(0, -this.scrollY - 0.16, 0);
       this.notifyScroll();
       needsMoreFrames = true;
     }
@@ -1092,27 +1049,46 @@ export class BookshelfScene {
       entry.frontCoverPivot.rotation.y = -h * 0.085;
     }
 
-    // Cinematic 3D Book Fly-Out & Cover-Opening Animation
+    // Silky, continuous 3D Book Pull-Out, Center Glide & Hardcover Opening Animation
     if (this.openingActive && this.openingEntry) {
-      this.openingProgress = Math.min(1, this.openingProgress + dt / 0.72);
-      const flyT = easeInOutCubic(clamp(this.openingProgress / 0.58, 0, 1));
-      const coverT = easeInOutCubic(
-        clamp((this.openingProgress - 0.34) / 0.66, 0, 1)
-      );
+      this.openingProgress = Math.min(1, this.openingProgress + dt / 0.68);
+      const p = this.openingProgress;
+      const glideT = easeOutCubic(clamp(p / 0.62, 0, 1));
+      const coverT = easeInOutCubic(clamp((p - 0.26) / 0.68, 0, 1));
+      const zoomPushT = easeInOutCubic(clamp((p - 0.65) / 0.35, 0, 1));
 
       const entry = this.openingEntry;
-      const targetPos = new THREE.Vector3(
-        0.38 * coverT,
-        -this.scrollY - 0.04,
-        this.camera.position.z - 2.65
+      // Gentle forward arc off the wooden shelf, then glide smoothly straight toward reader center
+      const centerTargetX = 0.34 * coverT;
+      const centerTargetY = -this.scrollY - 0.08;
+      const centerTargetZ = this.camera.position.z - 2.65 + zoomPushT * 0.42;
+      const arcLiftZ = Math.sin(glideT * Math.PI) * 0.35;
+
+      entry.root.position.set(
+        THREE.MathUtils.lerp(this.openingStartPos.x, centerTargetX, glideT),
+        THREE.MathUtils.lerp(this.openingStartPos.y, centerTargetY, glideT),
+        THREE.MathUtils.lerp(this.openingStartPos.z, centerTargetZ, glideT) +
+          arcLiftZ
+      );
+      entry.root.rotation.y = THREE.MathUtils.lerp(
+        this.openingStartRotY,
+        0,
+        glideT
+      );
+      entry.root.rotation.x = THREE.MathUtils.lerp(
+        this.openingStartRotX,
+        -0.05,
+        glideT
+      );
+      entry.root.scale.setScalar(
+        THREE.MathUtils.lerp(1, 1.24, glideT) + zoomPushT * 0.08
       );
 
-      entry.root.position.lerpVectors(entry.basePos, targetPos, flyT);
-      entry.root.rotation.y = THREE.MathUtils.lerp(entry.baseRotY, 0, flyT);
-      entry.root.rotation.x = THREE.MathUtils.lerp(0, -0.06, flyT);
-      entry.root.scale.setScalar(THREE.MathUtils.lerp(1, 1.2, flyT));
-
-      entry.frontCoverPivot.rotation.y = -coverT * Math.PI * 0.88;
+      entry.frontCoverPivot.rotation.y = THREE.MathUtils.lerp(
+        this.openingStartCoverRotY,
+        -Math.PI * 0.92,
+        coverT
+      );
 
       if (this.openingProgress < 1) {
         needsMoreFrames = true;
@@ -1170,7 +1146,6 @@ export class BookshelfScene {
     this.woodMat.dispose();
     this.lipWoodMat.dispose();
     this.backPanelMat.dispose();
-    this.shelfGlowMat.dispose();
     this.linenBumpTex.dispose();
     this.paperEdgeTex.dispose();
     this.paperSurfaceTex.dispose();

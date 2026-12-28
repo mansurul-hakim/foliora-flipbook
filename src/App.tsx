@@ -1,6 +1,16 @@
-import { Box, FileUp, LayoutGrid, Search } from 'lucide-react';
+import {
+  Box,
+  Check,
+  FileUp,
+  LayoutGrid,
+  Pencil,
+  Search,
+  UserRound,
+  X,
+} from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { BookshelfView } from './components/BookshelfView';
+import { DeleteBookModal } from './components/DeleteBookModal';
 import { Header } from './components/Header';
 import {
   DEFAULT_PREFERENCES,
@@ -52,16 +62,23 @@ export function App() {
     DEFAULT_PREFERENCES.paperWarmth
   );
   const [roomLight, setRoomLight] = useState(DEFAULT_PREFERENCES.roomLight);
+  const [ownerName, setOwnerName] = useState(DEFAULT_PREFERENCES.ownerName);
+  const [isEditingName, setIsEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState('');
   const [shelfMode, setShelfMode] = useState<'3d' | 'grid'>('3d');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Active reader, upload modal, drive sync, and quick details inspector states
+  // Active reader, upload modal, drive sync, delete confirm, and quick details inspector states
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [isDriveSyncOpen, setIsDriveSyncOpen] = useState(false);
   const [driveUser, setDriveUser] = useState<GoogleDriveUser | null>(null);
   const [droppedFile, setDroppedFile] = useState<File | null>(null);
   const [readingBook, setReadingBook] = useState<BookRecord | null>(null);
   const [inspectingBook, setInspectingBook] = useState<BookRecord | null>(null);
+  const [pendingDeleteBook, setPendingDeleteBook] = useState<BookRecord | null>(
+    null
+  );
+  const [isDeletingBook, setIsDeletingBook] = useState(false);
   const [shelfResetSignal, setShelfResetSignal] = useState(0);
   const [isGlobalDragging, setIsGlobalDragging] = useState(false);
 
@@ -81,6 +98,7 @@ export function App() {
         setLightingMode(prefs.lightingMode);
         setPaperWarmth(prefs.paperWarmth);
         setRoomLight(prefs.roomLight);
+        setOwnerName(prefs.ownerName);
         document.documentElement.setAttribute('data-theme', prefs.theme);
       } catch (err) {
         console.error('Failed to load local library:', err);
@@ -100,6 +118,18 @@ export function App() {
     setTheme(nextTheme);
     document.documentElement.setAttribute('data-theme', nextTheme);
     void savePreferences({ theme: nextTheme });
+  }
+
+  function startEditingOwnerName() {
+    setNameDraft(ownerName);
+    setIsEditingName(true);
+  }
+
+  function saveOwnerName() {
+    const cleaned = nameDraft.trim().slice(0, 32);
+    setOwnerName(cleaned);
+    setIsEditingName(false);
+    void savePreferences({ ownerName: cleaned });
   }
 
   // Global drag-and-drop PDF support when on the bookshelf
@@ -196,21 +226,32 @@ export function App() {
     setShelfResetSignal((n) => n + 1);
   }
 
-  async function handleDeleteBook(book: BookRecord) {
-    const confirmed = window.confirm(
-      `Remove "${book.title}" from your local bookshelf?`
-    );
-    if (!confirmed) return;
-
-    await deleteBook(book.id);
-    if (googleDriveSync.isSignedIn() && book.driveFileId) {
-      void googleDriveSync.deleteBookFromDrive(book);
-    }
-    setBooks((prev) => prev.filter((b) => b.id !== book.id));
-    setReadingBook((curr) => (curr?.id === book.id ? null : curr));
-    setInspectingBook((curr) => (curr?.id === book.id ? null : curr));
-    setShelfResetSignal((n) => n + 1);
+  function requestDeleteBook(book: BookRecord) {
+    setPendingDeleteBook(book);
   }
+
+  async function confirmDeleteBook() {
+    if (!pendingDeleteBook || isDeletingBook) return;
+    const book = pendingDeleteBook;
+    setIsDeletingBook(true);
+    try {
+      await deleteBook(book.id);
+      if (googleDriveSync.isSignedIn() && book.driveFileId) {
+        void googleDriveSync.deleteBookFromDrive(book);
+      }
+      setBooks((prev) => prev.filter((b) => b.id !== book.id));
+      setReadingBook((curr) => (curr?.id === book.id ? null : curr));
+      setInspectingBook((curr) => (curr?.id === book.id ? null : curr));
+      setShelfResetSignal((n) => n + 1);
+      setPendingDeleteBook(null);
+    } finally {
+      setIsDeletingBook(false);
+    }
+  }
+
+  const libraryTitle = ownerName
+    ? `${ownerName}'s Personal Library`
+    : 'Personal Library';
 
   return (
     <div className="app-shell">
@@ -230,8 +271,70 @@ export function App() {
 
       <main className="library-main">
         <div className="library-toolbar">
-          <div>
-            <h1 className="library-heading">Personal Library</h1>
+          <div className="library-heading-block">
+            <div className="library-heading-row">
+              <h1 className="library-heading">{libraryTitle}</h1>
+              {!isEditingName ? (
+                <button
+                  id="btn-edit-owner-name"
+                  type="button"
+                  className="owner-name-chip"
+                  title={
+                    ownerName
+                      ? 'Change your library owner name'
+                      : 'Add your name to personalize your bookplates'
+                  }
+                  onClick={startEditingOwnerName}
+                >
+                  {ownerName ? <Pencil size={12} /> : <UserRound size={13} />}
+                  <span>{ownerName ? 'Edit name' : 'Set your name'}</span>
+                </button>
+              ) : (
+                <form
+                  className="owner-name-form"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    saveOwnerName();
+                  }}
+                >
+                  <input
+                    id="input-owner-name"
+                    type="text"
+                    className="text-input owner-name-input"
+                    placeholder="Your name (e.g. Mansur)…"
+                    maxLength={32}
+                    autoFocus
+                    value={nameDraft}
+                    onChange={(e) => setNameDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        setIsEditingName(false);
+                      }
+                    }}
+                    aria-label="Your name for your personal library"
+                  />
+                  <button
+                    id="btn-save-owner-name"
+                    type="submit"
+                    className="btn btn-primary btn-icon owner-name-action"
+                    title="Save name"
+                    aria-label="Save name"
+                  >
+                    <Check size={14} />
+                  </button>
+                  <button
+                    id="btn-cancel-owner-name"
+                    type="button"
+                    className="btn btn-secondary btn-icon owner-name-action"
+                    title="Cancel"
+                    aria-label="Cancel"
+                    onClick={() => setIsEditingName(false)}
+                  >
+                    <X size={14} />
+                  </button>
+                </form>
+              )}
+            </div>
             <p className="library-subtitle">
               Drop any PDF to scan its cover and Table of Contents—click any 3D
               book to open it in Focus Mode.
@@ -313,7 +416,7 @@ export function App() {
                 resetSignal={shelfResetSignal}
                 onBookOpened={(book) => setReadingBook(book)}
                 onInspectBook={(book) => setInspectingBook(book)}
-                onDeleteBook={(book) => void handleDeleteBook(book)}
+                onDeleteBook={requestDeleteBook}
                 onUploadClick={() => {
                   setDroppedFile(null);
                   setIsUploadOpen(true);
@@ -326,7 +429,7 @@ export function App() {
             books={filteredBooks}
             searchQuery={searchQuery}
             onSelectBook={(book) => setReadingBook(book)}
-            onDeleteBook={(book) => void handleDeleteBook(book)}
+            onDeleteBook={requestDeleteBook}
             onUploadClick={() => {
               setDroppedFile(null);
               setIsUploadOpen(true);
@@ -354,6 +457,7 @@ export function App() {
           <FlipbookReader
             book={readingBook}
             theme={theme}
+            ownerName={ownerName}
             initialLightingMode={lightingMode}
             initialPaperWarmth={paperWarmth}
             initialRoomLight={roomLight}
@@ -391,10 +495,20 @@ export function App() {
             book={inspectingBook}
             onClose={() => setInspectingBook(null)}
             onBookUpdated={handleBookUpdated}
-            onDeleteBook={(book) => void handleDeleteBook(book)}
+            onDeleteBook={requestDeleteBook}
           />
         )}
       </Suspense>
+
+      {pendingDeleteBook && (
+        <DeleteBookModal
+          book={pendingDeleteBook}
+          isDeleting={isDeletingBook}
+          isDriveConnected={Boolean(driveUser)}
+          onConfirm={() => void confirmDeleteBook()}
+          onCancel={() => setPendingDeleteBook(null)}
+        />
+      )}
     </div>
   );
 }
