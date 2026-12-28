@@ -172,7 +172,14 @@ export class PdfBookSession {
   private cache = new Map<string, CacheEntry>();
   private inFlight = new Map<string, Promise<THREE.CanvasTexture | null>>();
   private thumbCache = new Map<number, string>();
-  private thumbInFlight = new Map<number, Promise<string | null>>();
+  private thumbQueue: Array<{
+    pageNum: number;
+    thumbWidth: number;
+    callbacks: Set<(url: string | null) => void>;
+  }> = [];
+  private thumbProcessing = false;
+  private thumbCanvas: HTMLCanvasElement | null = null;
+  private activeThumbRenderTask: { cancel?: () => void } | null = null;
   private maxCacheEntries: number;
   private maxAnisotropy: number;
   private targetWidth: number;
@@ -488,85 +495,192 @@ export class PdfBookSession {
    * Renders a crisp, lightweight page snapshot DataURL on demand for the Pages drawer
    * with a bounded LRU cache so even 500-page PDFs stay silky smooth on mobile & desktop.
    */
-  public async getPageThumbnailUrl(
-    pageNum: number,
-    thumbWidth = 220
-  ): Promise<string | null> {
-    if (this.isDisposed || !this.pdf) return null;
-    if (pageNum < 1 || pageNum > this.pageCount) return null;
-
+  public peekThumbnailUrl(pageNum: number): string | null {
     const cached = this.thumbCache.get(pageNum);
-    if (cached) {
-      // Refresh LRU recency
-      this.thumbCache.delete(pageNum);
-      this.thumbCache.set(pageNum, cached);
-      return cached;
+    if (!cached) return null;
+    this.thumbCache.delete(pageNum);
+    this.thumbCache.set(pageNum, cached);
+    return cached;
+  }
+
+  /**
+   * Enqueues a low-memory page thumbnail into a strict concurrency-1 LIFO queue
+   * sharing a single small offscreen canvas. Returns a cancel() function so tiles
+   * that scroll out of view are dropped immediately before touching PDF.js or the GPU.
+   */
+  public requestPageThumbnail(
+    pageNum: number,
+    thumbWidth: number,
+    onReady: (url: string | null) => void
+  ): () => void {
+    if (this.isDisposed || !this.pdf || pageNum < 1 || pageNum > this.pageCount) {
+      return () => {};
     }
 
-    const existing = this.thumbInFlight.get(pageNum);
-    if (existing) return existing;
+    const cached = this.peekThumbnailUrl(pageNum);
+    if (cached) {
+      onReady(cached);
+      return () => {};
+    }
 
-    const promise = (async (): Promise<string | null> => {
-      if (this.isDisposed || !this.pdf) return null;
-      const page = await this.pdf.getPage(pageNum);
-      if (this.isDisposed) {
-        page.cleanup();
-        return null;
+    let entry = this.thumbQueue.find((q) => q.pageNum === pageNum);
+    if (entry) {
+      entry.callbacks.add(onReady);
+      // Bump to front (most recently visible)
+      const idx = this.thumbQueue.indexOf(entry);
+      if (idx > 0) {
+        this.thumbQueue.splice(idx, 1);
+        this.thumbQueue.unshift(entry);
       }
-
-      const baseVp = page.getViewport({ scale: 1 });
-      const scale = clamp(thumbWidth / Math.max(baseVp.width, 1), 0.2, 1.5);
-      const viewport = page.getViewport({ scale });
-
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(viewport.width));
-      canvas.height = Math.max(1, Math.round(viewport.height));
-      const ctx = canvas.getContext('2d');
-      if (!ctx) {
-        page.cleanup();
-        return null;
+    } else {
+      entry = {
+        pageNum,
+        thumbWidth,
+        callbacks: new Set([onReady]),
+      };
+      this.thumbQueue.unshift(entry);
+      // Cap queue size so ultra-fast drags across 1000+ pages never accumulate stale work
+      if (this.thumbQueue.length > 24) {
+        this.thumbQueue.length = 24;
       }
+    }
 
-      ctx.fillStyle = '#faf7f0';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    if (!this.thumbProcessing) {
+      void this.processThumbQueue();
+    }
 
-      await page.render({ canvas, canvasContext: ctx, viewport }).promise;
-      page.cleanup();
-
-      if (this.isDisposed) {
-        canvas.width = 0;
-        canvas.height = 0;
-        return null;
+    return () => {
+      if (!entry) return;
+      entry.callbacks.delete(onReady);
+      if (entry.callbacks.size === 0) {
+        const idx = this.thumbQueue.indexOf(entry);
+        if (idx !== -1) this.thumbQueue.splice(idx, 1);
       }
+    };
+  }
 
-      const dataUrl = canvas.toDataURL('image/webp', 0.82);
-      canvas.width = 0;
-      canvas.height = 0;
-
-      this.thumbCache.set(pageNum, dataUrl);
-      while (this.thumbCache.size > 40) {
-        const oldest = this.thumbCache.keys().next().value;
-        if (oldest !== undefined) this.thumbCache.delete(oldest);
-        else break;
-      }
-      return dataUrl;
-    })().finally(() => {
-      this.thumbInFlight.delete(pageNum);
+  public getPageThumbnailUrl(
+    pageNum: number,
+    thumbWidth = 160
+  ): Promise<string | null> {
+    const cached = this.peekThumbnailUrl(pageNum);
+    if (cached) return Promise.resolve(cached);
+    return new Promise((resolve) => {
+      this.requestPageThumbnail(pageNum, thumbWidth, resolve);
     });
+  }
 
-    this.thumbInFlight.set(pageNum, promise);
-    return promise;
+  private async processThumbQueue(): Promise<void> {
+    if (this.thumbProcessing) return;
+    this.thumbProcessing = true;
+
+    try {
+      while (!this.isDisposed && this.pdf && this.thumbQueue.length > 0) {
+        const job = this.thumbQueue.shift();
+        if (!job || job.callbacks.size === 0) continue;
+
+        const cached = this.peekThumbnailUrl(job.pageNum);
+        if (cached) {
+          for (const cb of job.callbacks) cb(cached);
+          continue;
+        }
+
+        let dataUrl: string | null = null;
+        try {
+          const page = await this.pdf.getPage(job.pageNum);
+          if (this.isDisposed || job.callbacks.size === 0) {
+            page.cleanup();
+            continue;
+          }
+
+          const baseVp = page.getViewport({ scale: 1 });
+          const scale = clamp(
+            job.thumbWidth / Math.max(baseVp.width, 1),
+            0.16,
+            1.1
+          );
+          const viewport = page.getViewport({ scale });
+
+          if (!this.thumbCanvas) {
+            this.thumbCanvas = document.createElement('canvas');
+          }
+          const canvas = this.thumbCanvas;
+          canvas.width = Math.max(1, Math.round(viewport.width));
+          canvas.height = Math.max(1, Math.round(viewport.height));
+          const ctx = canvas.getContext('2d', {
+            alpha: false,
+            willReadFrequently: false,
+          });
+
+          if (ctx) {
+            ctx.fillStyle = '#faf7f0';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            const renderTask = page.render({
+              canvas,
+              canvasContext: ctx,
+              viewport,
+            });
+            this.activeThumbRenderTask = renderTask;
+            try {
+              await renderTask.promise;
+            } finally {
+              this.activeThumbRenderTask = null;
+            }
+
+            if (!this.isDisposed && job.callbacks.size > 0) {
+              dataUrl = canvas.toDataURL('image/webp', 0.72);
+            }
+          }
+          page.cleanup();
+        } catch {
+          dataUrl = null;
+        }
+
+        if (dataUrl && !this.isDisposed) {
+          this.thumbCache.set(job.pageNum, dataUrl);
+          while (this.thumbCache.size > 48) {
+            const oldest = this.thumbCache.keys().next().value;
+            if (oldest !== undefined) this.thumbCache.delete(oldest);
+            else break;
+          }
+          for (const cb of job.callbacks) cb(dataUrl);
+        }
+
+        // Yield briefly between thumbnails so WebGL & browser compositor stay smooth and crash-free
+        if (!this.isDisposed && this.thumbQueue.length > 0) {
+          await new Promise<void>((r) => window.setTimeout(r, 24));
+        }
+      }
+    } finally {
+      this.thumbProcessing = false;
+      if (this.thumbCanvas && this.thumbQueue.length === 0) {
+        this.thumbCanvas.width = 0;
+        this.thumbCanvas.height = 0;
+      }
+    }
   }
 
   public async dispose(): Promise<void> {
     this.isDisposed = true;
+    this.thumbQueue.length = 0;
+    try {
+      this.activeThumbRenderTask?.cancel?.();
+    } catch {
+      // Ignore cancel race
+    }
+    this.activeThumbRenderTask = null;
+    if (this.thumbCanvas) {
+      this.thumbCanvas.width = 0;
+      this.thumbCanvas.height = 0;
+      this.thumbCanvas = null;
+    }
     for (const entry of this.cache.values()) {
       entry.texture.dispose();
     }
     this.cache.clear();
     this.inFlight.clear();
     this.thumbCache.clear();
-    this.thumbInFlight.clear();
     this.pdf = null;
     if (this.loadingTask) {
       try {

@@ -44,7 +44,7 @@ export function Bookshelf3D({
     callbacksRef.current.onBookOpened = onBookOpened;
   }, [onBookOpened]);
 
-  const [webglSupported] = useState(() =>
+  const [webglSupported, setWebglSupported] = useState(() =>
     typeof window !== 'undefined' ? isWebGLAvailable() : true
   );
   const [hovered, setHovered] = useState<HoveredBookInfo | null>(null);
@@ -55,15 +55,22 @@ export function Bookshelf3D({
   useEffect(() => {
     if (!webglSupported || books.length === 0 || !containerRef.current) return;
 
-    const scene = new BookshelfScene(containerRef.current, theme, {
-      onHoverChange: (info) => setHovered(info),
-      onBookOpeningStart: (book) => setOpeningBook(book),
-      onBookOpenComplete: (book) => {
-        setOpeningBook(null);
-        callbacksRef.current.onBookOpened(book);
-      },
-      onScrollChange: (_ratio, scrollable) => setCanScroll(scrollable),
-    });
+    let scene: BookshelfScene;
+    try {
+      scene = new BookshelfScene(containerRef.current, theme, {
+        onHoverChange: (info) => setHovered(info),
+        onBookOpeningStart: (book) => setOpeningBook(book),
+        onBookOpenComplete: (book) => {
+          setOpeningBook(null);
+          callbacksRef.current.onBookOpened(book);
+        },
+        onScrollChange: (_ratio, scrollable) => setCanScroll(scrollable),
+      });
+    } catch (err) {
+      console.warn('3D Bookshelf WebGL initialization failed, falling back:', err);
+      queueMicrotask(() => setWebglSupported(false));
+      return;
+    }
 
     sceneRef.current = scene;
     scene.setBooks(books);

@@ -22,61 +22,61 @@ export interface ShelfTheme3DPalette {
 
 export const SHELF_THEME_PALETTES: Record<ShelfTheme, ShelfTheme3DPalette> = {
   'warm-wooden': {
-    // Dark Cozy Classic Heirloom Mahogany Library
+    // Dark Cozy Classic Heirloom Mahogany Library (rich walnut shelves + plain deeper walnut wood back)
     background: 0x1d110a,
-    woodBase: '#784928',
-    woodGrain: '#492914',
-    woodHighlight: '#a56d40',
-    backPanelBase: '#422818',
-    backPanelGrain: '#28170d',
+    woodBase: '#7c4c2a',
+    woodGrain: '#4d2b15',
+    woodHighlight: '#a97043',
+    backPanelBase: '#4c2e1b',
+    backPanelGrain: '#311b0e',
     ambientColor: 0xffefd8,
-    ambientIntensity: 0.78,
-    envIntensity: 0.68,
-    keyLightColor: 0xffdfa8,
-    keyLightIntensity: 2.35,
-    fillLightColor: 0xdfb98a,
-    fillLightIntensity: 0.72,
-    rimLightColor: 0xffcc7e,
-    rimLightIntensity: 0.72,
-    woodRoughness: 0.48,
+    ambientIntensity: 0.56,
+    envIntensity: 0.36,
+    keyLightColor: 0xffe4b8,
+    keyLightIntensity: 1.48,
+    fillLightColor: 0xdcb88c,
+    fillLightIntensity: 0.44,
+    rimLightColor: 0xffcf88,
+    rimLightIntensity: 0.38,
+    woodRoughness: 0.52,
   },
   'ivory-studio': {
-    // Medium Warm Sandstone & Honey-Oak Editorial Study
+    // Medium Warm Artisan Honey-Oak Bookcase (plain warm oak wood back + sculpted honey oak shelves)
     background: 0xd4c8b5,
-    woodBase: '#c8a47c',
-    woodGrain: '#a9825a',
-    woodHighlight: '#dec09b',
-    backPanelBase: '#d8ccb9',
-    backPanelGrain: '#c8ba9f',
+    woodBase: '#be9365',
+    woodGrain: '#926940',
+    woodHighlight: '#d7b286',
+    backPanelBase: '#9b754e',
+    backPanelGrain: '#795736',
     ambientColor: 0xfff8ed,
-    ambientIntensity: 0.88,
-    envIntensity: 0.76,
-    keyLightColor: 0xfff3dd,
-    keyLightIntensity: 2.08,
-    fillLightColor: 0xe9e1d4,
-    fillLightIntensity: 0.76,
-    rimLightColor: 0xffefd6,
-    rimLightIntensity: 0.36,
-    woodRoughness: 0.74,
+    ambientIntensity: 0.62,
+    envIntensity: 0.38,
+    keyLightColor: 0xfff3de,
+    keyLightIntensity: 1.38,
+    fillLightColor: 0xe7dfd1,
+    fillLightIntensity: 0.46,
+    rimLightColor: 0xffefd8,
+    rimLightIntensity: 0.24,
+    woodRoughness: 0.68,
   },
   'bright-paper': {
-    // Clean Airy Mist-Slate Studio with Pale Nordic Ash Shelves (bright without glaring background)
-    background: 0xd9e1eb,
-    woodBase: '#e4dfd6',
-    woodGrain: '#cfc8bc',
-    woodHighlight: '#f4f1eb',
-    backPanelBase: '#dde4ee',
-    backPanelGrain: '#cfd8e4',
+    // Clean Scandinavian Light Birch/Maple Bookcase (plain natural pale wood back + crisp birch shelves)
+    background: 0xdce3ec,
+    woodBase: '#d4ba96',
+    woodGrain: '#b4956d',
+    woodHighlight: '#e8d4b7',
+    backPanelBase: '#b89d79',
+    backPanelGrain: '#997d5a',
     ambientColor: 0xffffff,
-    ambientIntensity: 0.96,
-    envIntensity: 0.84,
-    keyLightColor: 0xfcfdff,
-    keyLightIntensity: 2.25,
-    fillLightColor: 0xe6effa,
-    fillLightIntensity: 0.82,
-    rimLightColor: 0xffffff,
-    rimLightIntensity: 0.44,
-    woodRoughness: 0.72,
+    ambientIntensity: 0.66,
+    envIntensity: 0.4,
+    keyLightColor: 0xfdfcf9,
+    keyLightIntensity: 1.32,
+    fillLightColor: 0xe6eff9,
+    fillLightIntensity: 0.48,
+    rimLightColor: 0xfffaf0,
+    rimLightIntensity: 0.22,
+    woodRoughness: 0.66,
   },
 };
 
@@ -346,7 +346,8 @@ export function createSoftContactShadowTexture(): THREE.CanvasTexture {
 export function createPaperSurfaceTexture(
   label?: string,
   author?: string,
-  pageCount?: number
+  pageCount?: number,
+  bindingPalette?: { bg: string; accent: string; ink: string }
 ): THREE.CanvasTexture {
   const width = label ? 1400 : 768;
   const height = label ? 2000 : 1080;
@@ -356,60 +357,220 @@ export function createPaperSurfaceTexture(
   const ctx = canvas.getContext('2d');
 
   if (ctx) {
-    // Smooth uncoated offset book-paper base matching getRealBookPaperCanvas()
-    ctx.fillStyle = '#f8f5ee';
-    ctx.fillRect(0, 0, width, height);
+    if (!label) {
+      // Smooth uncoated offset book-paper base matching getRealBookPaperCanvas()
+      ctx.fillStyle = '#f8f5ee';
+      ctx.fillRect(0, 0, width, height);
 
-    // Subtle fine isotropic matte paper tooth
-    const specks = label ? 2400 : 800;
-    for (let i = 0; i < specks; i++) {
-      const x = (i * 9973) % width;
-      const y = (i * 7919) % height;
-      ctx.fillStyle =
-        i % 2 === 0
-          ? 'rgba(148, 134, 112, 0.032)'
-          : 'rgba(255, 255, 255, 0.25)';
-      ctx.fillRect(x, y, 2, 2);
-    }
+      for (let i = 0; i < 800; i++) {
+        const x = (i * 9973) % width;
+        const y = (i * 7919) % height;
+        ctx.fillStyle =
+          i % 2 === 0
+            ? 'rgba(148, 134, 112, 0.032)'
+            : 'rgba(255, 255, 255, 0.25)';
+        ctx.fillRect(x, y, 2, 2);
+      }
+    } else {
+      // OPTION A: Real Hardcover Inside Endpaper + Classic Mounted "Ex Libris" Bookplate
+      const accentColor = bindingPalette?.bg ?? '#4a3525';
+      const trimColor = bindingPalette?.accent ?? '#b08b57';
 
-    // Gentle spine-valley ambient shading along the right edge of the left flyleaf
-    if (label) {
-      const spineGrad = ctx.createLinearGradient(width * 0.84, 0, width, 0);
-      spineGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
-      spineGrad.addColorStop(0.65, 'rgba(42, 32, 20, 0.045)');
-      spineGrad.addColorStop(1, 'rgba(28, 20, 12, 0.14)');
-      ctx.fillStyle = spineGrad;
-      ctx.fillRect(width * 0.84, 0, width * 0.16, height);
+      // 1. Archival warm laid-paper endpaper gently harmonized with the book's binding color
+      ctx.fillStyle = '#eee6d6';
+      ctx.fillRect(0, 0, width, height);
 
-      const cx = width * 0.48;
-      const maxTextW = width * 0.72;
-
-      // Delicate classic half-title ornament rule above title
-      ctx.strokeStyle = 'rgba(72, 58, 42, 0.34)';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(cx - 140, height * 0.34);
-      ctx.lineTo(cx + 140, height * 0.34);
-      ctx.stroke();
-
-      // Tiny centered publisher diamond fleuron
-      ctx.fillStyle = 'rgba(92, 72, 48, 0.55)';
+      // Subtle binding-matched wash over the archival endpaper (~8% tint)
       ctx.save();
-      ctx.translate(cx, height * 0.34);
-      ctx.rotate(Math.PI / 4);
-      ctx.fillRect(-7, -7, 14, 14);
+      ctx.globalAlpha = 0.085;
+      ctx.fillStyle = accentColor;
+      ctx.fillRect(0, 0, width, height);
       ctx.restore();
 
-      // Smart multi-line crisp dark ink typography (supports English & Bengali cleanly!)
+      // Authentic bookbinder's Ingres laid-paper vertical & chain-line grain
+      for (let x = 0; x < width; x += 6) {
+        ctx.fillStyle =
+          x % 12 === 0
+            ? 'rgba(116, 98, 76, 0.035)'
+            : 'rgba(255, 252, 244, 0.06)';
+        ctx.fillRect(x, 0, 2, height);
+      }
+      for (let y = 0; y < height; y += 78) {
+        ctx.fillStyle = 'rgba(104, 86, 66, 0.032)';
+        ctx.fillRect(0, y, width, 1);
+      }
+
+      // Fine isotropic rag-paper cotton flecks
+      for (let i = 0; i < 3200; i++) {
+        const x = (i * 9973) % width;
+        const y = (i * 7919) % height;
+        ctx.fillStyle =
+          i % 3 === 0
+            ? 'rgba(128, 108, 84, 0.045)'
+            : 'rgba(255, 252, 244, 0.22)';
+        ctx.fillRect(x, y, 2, 2);
+      }
+
+      // Subtle inner endpaper turn-in frame shadow (real pasted-down endpaper depth)
+      const outerInset = 56;
+      ctx.strokeStyle = 'rgba(72, 54, 36, 0.14)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(
+        outerInset,
+        outerInset,
+        width - outerInset * 2 - 22,
+        height - outerInset * 2
+      );
+
+      // Gentle spine-valley ambient fold shading along the right gutter
+      const spineGrad = ctx.createLinearGradient(width * 0.82, 0, width, 0);
+      spineGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      spineGrad.addColorStop(0.58, 'rgba(40, 28, 16, 0.06)');
+      spineGrad.addColorStop(1, 'rgba(24, 16, 8, 0.20)');
+      ctx.fillStyle = spineGrad;
+      ctx.fillRect(width * 0.82, 0, width * 0.18, height);
+
+      // 2. Classic Physically Mounted Publisher Bookplate ("EX LIBRIS") Plaque
+      const cx = width * 0.482;
+      const plateW = 920;
+      const plateH = 1120;
+      const plateX = Math.round(cx - plateW / 2);
+      const plateY = Math.round(height * 0.5 - plateH / 2);
+
+      // Soft physical paper elevation shadow underneath the mounted bookplate card
+      ctx.save();
+      ctx.shadowColor = 'rgba(32, 22, 12, 0.14)';
+      ctx.shadowBlur = 24;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 9;
+      ctx.fillStyle = '#fbf8f1';
+      ctx.fillRect(plateX, plateY, plateW, plateH);
+      ctx.restore();
+
+      // Subtle cream cotton card surface tone + crisp cut-paper edge
+      const cardGrad = ctx.createLinearGradient(
+        plateX,
+        plateY,
+        plateX,
+        plateY + plateH
+      );
+      cardGrad.addColorStop(0, '#fdfbf5');
+      cardGrad.addColorStop(1, '#f7f2e6');
+      ctx.fillStyle = cardGrad;
+      ctx.fillRect(plateX, plateY, plateW, plateH);
+
+      ctx.strokeStyle = 'rgba(78, 62, 46, 0.24)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(plateX, plateY, plateW, plateH);
+
+      // Double classic engraved publisher border inside the bookplate
+      const b1 = 26;
+      const b2 = 40;
+      ctx.strokeStyle = accentColor;
+      ctx.globalAlpha = 0.72;
+      ctx.lineWidth = 3.2;
+      ctx.strokeRect(
+        plateX + b1,
+        plateY + b1,
+        plateW - b1 * 2,
+        plateH - b1 * 2
+      );
+      ctx.globalAlpha = 0.42;
+      ctx.lineWidth = 1.6;
+      ctx.strokeRect(
+        plateX + b2,
+        plateY + b2,
+        plateW - b2 * 2,
+        plateH - b2 * 2
+      );
+      ctx.globalAlpha = 1;
+
+      // Delicate corner diamond clasps on the inner frame
+      const corners: Array<[number, number]> = [
+        [plateX + b2, plateY + b2],
+        [plateX + plateW - b2, plateY + b2],
+        [plateX + b2, plateY + plateH - b2],
+        [plateX + plateW - b2, plateY + plateH - b2],
+      ];
+      ctx.fillStyle = accentColor;
+      ctx.globalAlpha = 0.65;
+      for (const [kx, ky] of corners) {
+        ctx.save();
+        ctx.translate(kx, ky);
+        ctx.rotate(Math.PI / 4);
+        ctx.fillRect(-6, -6, 12, 12);
+        ctx.restore();
+      }
+      ctx.globalAlpha = 1;
+
+      // 3. Delicate Vector Open-Book Crest Emblem at top of bookplate
+      const crestY = plateY + 136;
+      ctx.save();
+      ctx.translate(cx, crestY);
+      ctx.strokeStyle = accentColor;
+      ctx.globalAlpha = 0.78;
+      ctx.lineWidth = 3.2;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      // Left open leaf
+      ctx.beginPath();
+      ctx.moveTo(0, 14);
+      ctx.quadraticCurveTo(-22, 4, -52, 10);
+      ctx.lineTo(-52, -26);
+      ctx.quadraticCurveTo(-22, -32, 0, -18);
+      // Right open leaf
+      ctx.quadraticCurveTo(22, -32, 52, -26);
+      ctx.lineTo(52, 10);
+      ctx.quadraticCurveTo(22, 4, 0, 14);
+      ctx.moveTo(0, -18);
+      ctx.lineTo(0, 14);
+      ctx.stroke();
+      // Subtle sun/star spark above crest
+      ctx.fillStyle = trimColor;
+      ctx.globalAlpha = 0.85;
+      ctx.beginPath();
+      ctx.arc(0, -40, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Letterspaced "EX LIBRIS" publisher heading
+      ctx.fillStyle = accentColor;
+      ctx.globalAlpha = 0.76;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = '600 24px "Inter", Georgia, serif';
+      ctx.fillText('E X   L I B R I S', cx, plateY + 210);
+      ctx.globalAlpha = 1;
+
+      // Fine ornament divider above title
+      ctx.strokeStyle = 'rgba(84, 66, 46, 0.34)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx - 165, plateY + 258);
+      ctx.lineTo(cx - 18, plateY + 258);
+      ctx.moveTo(cx + 18, plateY + 258);
+      ctx.lineTo(cx + 165, plateY + 258);
+      ctx.stroke();
+      ctx.fillStyle = accentColor;
+      ctx.globalAlpha = 0.6;
+      ctx.save();
+      ctx.translate(cx, plateY + 258);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillRect(-5, -5, 10, 10);
+      ctx.restore();
+      ctx.globalAlpha = 1;
+
+      // 4. Smart multi-line crisp dark ink typography (supports English & Bengali cleanly!)
+      const maxTextW = plateW - 156;
       const cleaned = label.trim();
       let fontSize =
-        cleaned.length <= 18 ? 92 : cleaned.length <= 36 ? 78 : 64;
-      ctx.fillStyle = '#1b1713';
+        cleaned.length <= 16 ? 84 : cleaned.length <= 34 ? 70 : 58;
+      ctx.fillStyle = '#1b1612';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
       let lines: string[] = [];
-      while (fontSize >= 46) {
+      while (fontSize >= 42) {
         ctx.font = `600 ${fontSize}px "Cormorant Garamond", "Noto Serif Bengali", Georgia, serif`;
         const words = cleaned.split(/\s+/);
         lines = [];
@@ -425,44 +586,50 @@ export function createPaperSurfaceTexture(
           }
         }
         if (cur && lines.length < 4) lines.push(cur);
-        const widest = Math.max(...lines.map((l) => ctx.measureText(l).width), 0);
+        const widest = Math.max(
+          ...lines.map((l) => ctx.measureText(l).width),
+          0
+        );
         if (widest <= maxTextW + 10) break;
-        fontSize -= 6;
+        fontSize -= 5;
       }
 
-      const lineH = Math.round(fontSize * 1.24);
+      const lineH = Math.round(fontSize * 1.26);
       const blockH = lines.length * lineH;
-      const titleCenterY = height * 0.455;
+      const titleCenterY = plateY + plateH * 0.48;
       const startY = titleCenterY - blockH / 2 + lineH / 2;
       lines.forEach((line, idx) => {
         ctx.fillText(line, cx, startY + idx * lineH, maxTextW);
       });
 
-      const afterTitleY = startY + (lines.length - 1) * lineH + lineH * 0.82;
+      const afterTitleY = startY + (lines.length - 1) * lineH + lineH * 0.84;
 
-      // Subtle rule below title
-      ctx.strokeStyle = 'rgba(72, 58, 42, 0.28)';
+      // Delicate rule below title
+      ctx.strokeStyle = 'rgba(84, 66, 46, 0.30)';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(cx - 88, afterTitleY);
-      ctx.lineTo(cx + 88, afterTitleY);
+      ctx.moveTo(cx - 105, afterTitleY);
+      ctx.lineTo(cx + 105, afterTitleY);
       ctx.stroke();
 
       if (author && author.trim()) {
-        ctx.fillStyle = '#4a4035';
-        ctx.font = '500 42px "Inter", "Noto Sans Bengali", sans-serif';
-        ctx.fillText(author.trim(), cx, afterTitleY + 68, maxTextW);
+        ctx.fillStyle = '#473c31';
+        ctx.font = '500 38px "Cormorant Garamond", "Noto Serif Bengali", Georgia, serif';
+        ctx.fillText(author.trim(), cx, afterTitleY + 62, maxTextW);
       }
 
+      // Clean publisher colophon along the bottom of the bookplate
+      const colophonParts: string[] = [];
       if (pageCount && pageCount > 0) {
-        ctx.fillStyle = 'rgba(76, 66, 54, 0.65)';
-        ctx.font = '500 28px "Inter", "Noto Sans Bengali", sans-serif';
-        ctx.fillText(
-          `${pageCount} ${pageCount === 1 ? 'page' : 'pages'}`,
-          cx,
-          height * 0.84
+        colophonParts.push(
+          `${pageCount} ${pageCount === 1 ? 'Page' : 'Pages'}`
         );
       }
+      colophonParts.push('Foliora Personal Library');
+
+      ctx.fillStyle = 'rgba(72, 60, 48, 0.68)';
+      ctx.font = '500 24px "Inter", "Noto Sans Bengali", sans-serif';
+      ctx.fillText(colophonParts.join('  ·  '), cx, plateY + plateH - 96, maxTextW);
     }
   }
 

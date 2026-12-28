@@ -70,14 +70,20 @@ function PageThumbnailTile({
 }: PageThumbnailTileProps) {
   const tileRef = useRef<HTMLButtonElement>(null);
   const [thumbUrl, setThumbUrl] = useState<string | null>(null);
+  const cachedThumbUrl = session?.peekThumbnailUrl(pageNum) ?? null;
+  const displayThumbUrl = thumbUrl ?? cachedThumbUrl;
 
   useEffect(() => {
-    if (!session || !tileRef.current) return;
+    if (!session || !tileRef.current || cachedThumbUrl) return;
+
     let cancelled = false;
+    let cancelPending: (() => void) | null = null;
     let observer: IntersectionObserver | null = null;
 
-    const loadThumb = () => {
-      void session.getPageThumbnailUrl(pageNum, 210).then((url) => {
+    const enqueueThumb = () => {
+      if (cancelled || cancelPending) return;
+      cancelPending = session.requestPageThumbnail(pageNum, 160, (url) => {
+        cancelPending = null;
         if (!cancelled && url) setThumbUrl(url);
       });
     };
@@ -85,23 +91,29 @@ function PageThumbnailTile({
     if (typeof IntersectionObserver !== 'undefined') {
       observer = new IntersectionObserver(
         (entries) => {
-          if (entries.some((e) => e.isIntersecting)) {
-            observer?.disconnect();
-            loadThumb();
+          const visible = entries.some((e) => e.isIntersecting);
+          if (visible) {
+            enqueueThumb();
+          } else if (cancelPending) {
+            // Immediately cancel off-screen tiles before they consume GPU or PDF worker time
+            cancelPending();
+            cancelPending = null;
           }
         },
-        { rootMargin: '120px' }
+        { rootMargin: '64px' }
       );
       observer.observe(tileRef.current);
     } else {
-      loadThumb();
+      enqueueThumb();
     }
 
     return () => {
       cancelled = true;
+      cancelPending?.();
+      cancelPending = null;
       observer?.disconnect();
     };
-  }, [session, pageNum]);
+  }, [session, pageNum, cachedThumbUrl]);
 
   return (
     <button
@@ -117,9 +129,9 @@ function PageThumbnailTile({
       onClick={() => onSelect(pageNum)}
     >
       <span className="reader-page-thumb-frame">
-        {thumbUrl ? (
+        {displayThumbUrl ? (
           <img
-            src={thumbUrl}
+            src={displayThumbUrl}
             alt={`Page ${pageNum} preview`}
             loading="lazy"
             decoding="async"

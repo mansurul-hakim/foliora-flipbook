@@ -11,16 +11,16 @@ export interface AmbiencePresetMeta {
 
 export const AMBIENCE_PRESETS: AmbiencePresetMeta[] = [
   {
-    id: 'room',
-    label: 'Room Light',
-    tagline: 'Clean balanced ambient room light for daily reading',
-    recommendedWarmth: 0.04,
-  },
-  {
     id: 'window',
     label: 'Window Daylight',
-    tagline: 'Gentle daytime sunbeams falling through a side window',
-    recommendedWarmth: 0.1,
+    tagline: 'Gentle front-window sun with soft nature leaf shadows',
+    recommendedWarmth: 0.08,
+  },
+  {
+    id: 'room',
+    label: 'Room Light',
+    tagline: 'Clean plain balanced room light for everyday reading',
+    recommendedWarmth: 0.04,
   },
   {
     id: 'lamp',
@@ -75,12 +75,60 @@ function createRadialGlowTexture(
 }
 
 /**
- * Generates a realistic warm-daytime multi-pane window sunbeam gobo with angled
- * mullion shadows and soft golden morning sun falling diagonally from a side window.
+ * Helper that draws soft organic tree-branch & botanical leaf silhouettes
+ * for dappled morning window-daylight realism.
  */
-function createWindowSunbeamTexture(warmSun = false): THREE.CanvasTexture {
-  const w = 512;
-  const h = 512;
+function drawSoftFoliageSprig(
+  ctx: CanvasRenderingContext2D,
+  startX: number,
+  startY: number,
+  angle: number,
+  length: number,
+  leafPairs: number,
+  leafScale: number
+): void {
+  ctx.save();
+  ctx.translate(startX, startY);
+  ctx.rotate(angle);
+
+  // Slender curving twig
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.quadraticCurveTo(length * 0.5, -length * 0.08, length, length * 0.04);
+  ctx.lineWidth = Math.max(3, leafScale * 0.18);
+  ctx.lineCap = 'round';
+  ctx.stroke();
+
+  // Organic alternating leaves along the branch
+  for (let i = 1; i <= leafPairs; i++) {
+    const t = i / (leafPairs + 0.4);
+    const bx = length * t;
+    const by = -Math.sin(t * Math.PI) * length * 0.05;
+    const size = leafScale * (1.12 - t * 0.34);
+
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.translate(bx, by);
+      ctx.rotate(side * (0.58 + (i % 2) * 0.18));
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(size * 0.48, side * size * 0.38, size, 0);
+      ctx.quadraticCurveTo(size * 0.48, -side * size * 0.34, 0, 0);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+  ctx.restore();
+}
+
+/**
+ * Generates a realistic front-window daylight sunbeam gobo streaming from a window
+ * directly in front of the reader: warm soft sunlight divided by a gentle perspective
+ * window mullion frame with dappled botanical leaf silhouettes carved softly at the edges.
+ */
+function createFrontWindowSunTexture(): THREE.CanvasTexture {
+  const w = 768;
+  const h = 768;
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
@@ -89,37 +137,129 @@ function createWindowSunbeamTexture(warmSun = false): THREE.CanvasTexture {
   if (ctx) {
     ctx.clearRect(0, 0, w, h);
 
-    const sunGrad = ctx.createLinearGradient(0, 0, w * 0.96, h * 0.88);
-    if (warmSun) {
-      sunGrad.addColorStop(0, 'rgba(255, 240, 200, 0.78)');
-      sunGrad.addColorStop(0.45, 'rgba(255, 232, 185, 0.44)');
-      sunGrad.addColorStop(0.84, 'rgba(255, 224, 170, 0.14)');
-      sunGrad.addColorStop(1, 'rgba(255, 224, 170, 0)');
-    } else {
-      sunGrad.addColorStop(0, 'rgba(255, 253, 244, 0.56)');
-      sunGrad.addColorStop(0.42, 'rgba(250, 252, 255, 0.30)');
-      sunGrad.addColorStop(0.82, 'rgba(242, 248, 255, 0.08)');
-      sunGrad.addColorStop(1, 'rgba(242, 248, 255, 0)');
-    }
+    // Warm morning-sun gradient streaming down from the front window (top -> bottom)
+    const sunGrad = ctx.createLinearGradient(w * 0.5, 0, w * 0.5, h * 0.94);
+    sunGrad.addColorStop(0, 'rgba(255, 244, 214, 0.72)');
+    sunGrad.addColorStop(0.35, 'rgba(255, 240, 206, 0.48)');
+    sunGrad.addColorStop(0.72, 'rgba(255, 236, 196, 0.20)');
+    sunGrad.addColorStop(1, 'rgba(255, 234, 190, 0)');
 
     ctx.save();
-    ctx.translate(w * 0.46, h * 0.46);
-    ctx.rotate(warmSun ? -0.36 : -0.28);
-    ctx.translate(-w * 0.46, -h * 0.46);
-
+    ctx.filter = 'blur(16px)';
     ctx.fillStyle = sunGrad;
-    const panes = [
-      [14, 14, 198, 194],
-      [252, 14, 198, 194],
-      [14, 248, 198, 194],
-      [252, 248, 198, 194],
+
+    // Wide front window panes gently fanning outward from the front sill toward the reader
+    const panes: Array<Array<[number, number]>> = [
+      // Top-left pane
+      [
+        [96, 18],
+        [366, 18],
+        [364, 336],
+        [68, 336],
+      ],
+      // Top-right pane
+      [
+        [402, 18],
+        [672, 18],
+        [700, 336],
+        [404, 336],
+      ],
+      // Lower-left pane
+      [
+        [64, 376],
+        [364, 376],
+        [360, 704],
+        [30, 704],
+      ],
+      // Lower-right pane
+      [
+        [404, 376],
+        [704, 376],
+        [738, 704],
+        [408, 704],
+      ],
     ];
 
-    ctx.filter = warmSun ? 'blur(10px)' : 'blur(14px)';
-    for (const [x, y, pw, ph] of panes) {
-      ctx.fillRect(x, y, pw, ph);
+    for (const poly of panes) {
+      ctx.beginPath();
+      ctx.moveTo(poly[0][0], poly[0][1]);
+      for (let i = 1; i < poly.length; i++) {
+        ctx.lineTo(poly[i][0], poly[i][1]);
+      }
+      ctx.closePath();
+      ctx.fill();
     }
-    ctx.filter = 'none';
+
+    // Carve soft dappled foliage shadows out of the sunlit panes (upper-left & upper-right garden trees)
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.filter = 'blur(13px)';
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.62)';
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.56)';
+    drawSoftFoliageSprig(ctx, 48, 26, 0.48, 310, 5, 62);
+    drawSoftFoliageSprig(ctx, 18, 175, 0.34, 240, 4, 52);
+    drawSoftFoliageSprig(ctx, 725, 32, Math.PI - 0.52, 290, 5, 58);
+    drawSoftFoliageSprig(ctx, 745, 195, Math.PI - 0.32, 210, 4, 48);
+    ctx.restore();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Generates an ultra-subtle dappled window-frame + garden leaf shadow veil that rests
+ * gently near the upper margins of the desk & open book so Window Daylight feels alive
+ * and real while keeping the reading text crisp and effortless to read.
+ */
+function createFrontWindowFoliageShadowTexture(): THREE.CanvasTexture {
+  const w = 768;
+  const h = 768;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    ctx.clearRect(0, 0, w, h);
+    ctx.save();
+    ctx.filter = 'blur(11px)';
+
+    // Soft natural sunlit-shade cool-olive tint
+    ctx.fillStyle = 'rgba(32, 42, 30, 0.44)';
+    ctx.strokeStyle = 'rgba(32, 42, 30, 0.40)';
+
+    // Graceful upper-left and upper-right garden leaf shadows drifting in from the front window
+    drawSoftFoliageSprig(ctx, 18, 12, 0.52, 320, 5, 58);
+    drawSoftFoliageSprig(ctx, 12, 138, 0.34, 240, 4, 48);
+    drawSoftFoliageSprig(ctx, 752, 16, Math.PI - 0.54, 300, 5, 54);
+    drawSoftFoliageSprig(ctx, 756, 152, Math.PI - 0.32, 225, 4, 46);
+    // Soft distant lower-left leaf tip
+    drawSoftFoliageSprig(ctx, -10, 580, -0.32, 210, 4, 44);
+
+    // Subtle front-window mullion crossbar & top sash shadow framing the sunlit pool
+    ctx.fillStyle = 'rgba(36, 42, 36, 0.26)';
+    ctx.fillRect(0, h * 0.16, w, 14);
+    ctx.fillRect(w * 0.49, 0, 14, h * 0.38);
+
+    // Keep the main reading text area soft & open so reading remains effortless
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.filter = 'blur(28px)';
+    const clearCenter = ctx.createRadialGradient(
+      w * 0.5,
+      h * 0.58,
+      w * 0.1,
+      w * 0.5,
+      h * 0.56,
+      w * 0.44
+    );
+    clearCenter.addColorStop(0, 'rgba(0, 0, 0, 0.84)');
+    clearCenter.addColorStop(0.62, 'rgba(0, 0, 0, 0.45)');
+    clearCenter.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = clearCenter;
+    ctx.fillRect(0, 0, w, h);
+
     ctx.restore();
   }
 
@@ -381,12 +521,12 @@ export class AmbienceRig {
   private flameHaloSprite: THREE.Sprite;
   private candleDeskGlow: THREE.Mesh;
 
-  private windowBeamMesh: THREE.Mesh;
-  private windowBeamMat: THREE.MeshBasicMaterial;
   private windowSunDeskMesh: THREE.Mesh;
   private windowSunDeskMat: THREE.MeshBasicMaterial;
   private windowPageBeamMesh: THREE.Mesh;
   private windowPageBeamMat: THREE.MeshBasicMaterial;
+  private windowFoliageMesh: THREE.Mesh;
+  private windowFoliageMat: THREE.MeshBasicMaterial;
 
   private mode: LightingMode = 'room';
   private roomLight = 0.72;
@@ -655,48 +795,46 @@ export class AmbienceRig {
     this.candleGroup.visible = false;
     this.scene.add(this.candleGroup);
 
-    // 3. Soft Room Light ambient beam plane (exact previous lighting preserved for Room Light mode)
-    const beamTex = createWindowSunbeamTexture(false);
-    const beamGeo = new THREE.PlaneGeometry(12.2, 8.8);
-    this.windowBeamMat = new THREE.MeshBasicMaterial({
-      map: beamTex,
+    // 3. Realistic Front-Window Daylight: sunlit front window panes + gentle botanical leaf shadows
+    const frontSunTex = createFrontWindowSunTexture();
+    const warmDeskGeo = new THREE.PlaneGeometry(13.2, 9.6);
+    this.windowSunDeskMat = new THREE.MeshBasicMaterial({
+      map: frontSunTex,
       transparent: true,
       opacity: 0.78,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    this.windowBeamMesh = new THREE.Mesh(beamGeo, this.windowBeamMat);
-    this.windowBeamMesh.position.set(-1.7, 0.45, -0.34);
-    this.windowBeamMesh.visible = false;
-    this.scene.add(this.windowBeamMesh);
-
-    // 4. Realistic Sunlit Window Daylight: warm multi-pane sunbeam across desk + subtle grazing sun-shaft over upper-left book corner
-    const warmSunTex = createWindowSunbeamTexture(true);
-    const warmDeskGeo = new THREE.PlaneGeometry(13.0, 9.4);
-    this.windowSunDeskMat = new THREE.MeshBasicMaterial({
-      map: warmSunTex,
-      transparent: true,
-      opacity: 0.92,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
     this.windowSunDeskMesh = new THREE.Mesh(warmDeskGeo, this.windowSunDeskMat);
-    this.windowSunDeskMesh.position.set(-1.35, 0.55, -0.35);
+    this.windowSunDeskMesh.position.set(0, 0.85, -0.35);
     this.windowSunDeskMesh.visible = false;
     this.scene.add(this.windowSunDeskMesh);
 
-    const pageBeamGeo = new THREE.PlaneGeometry(7.2, 5.4);
+    const pageBeamGeo = new THREE.PlaneGeometry(5.0, 3.3);
     this.windowPageBeamMat = new THREE.MeshBasicMaterial({
-      map: warmSunTex,
+      map: frontSunTex,
       transparent: true,
-      opacity: 0.14,
+      opacity: 0.13,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     this.windowPageBeamMesh = new THREE.Mesh(pageBeamGeo, this.windowPageBeamMat);
-    this.windowPageBeamMesh.position.set(-0.95, 0.48, 0.3);
+    this.windowPageBeamMesh.position.set(0, 0.12, 0.28);
     this.windowPageBeamMesh.visible = false;
     this.scene.add(this.windowPageBeamMesh);
+
+    const foliageTex = createFrontWindowFoliageShadowTexture();
+    const foliageGeo = new THREE.PlaneGeometry(4.8, 3.15);
+    this.windowFoliageMat = new THREE.MeshBasicMaterial({
+      map: foliageTex,
+      transparent: true,
+      opacity: 0.38,
+      depthWrite: false,
+    });
+    this.windowFoliageMesh = new THREE.Mesh(foliageGeo, this.windowFoliageMat);
+    this.windowFoliageMesh.position.set(0, 0.08, 0.29);
+    this.windowFoliageMesh.visible = false;
+    this.scene.add(this.windowFoliageMesh);
 
     this.disposables.push(
       lampVigTex,
@@ -726,14 +864,14 @@ export class AmbienceRig {
       poolTex,
       poolGeo,
       poolMat,
-      beamTex,
-      beamGeo,
-      this.windowBeamMat,
-      warmSunTex,
+      frontSunTex,
       warmDeskGeo,
       this.windowSunDeskMat,
       pageBeamGeo,
-      this.windowPageBeamMat
+      this.windowPageBeamMat,
+      foliageTex,
+      foliageGeo,
+      this.windowFoliageMat
     );
   }
 
@@ -749,46 +887,43 @@ export class AmbienceRig {
     this.roomLight = roomLight;
     this.theme = theme;
 
-    // Desktop spread: candle cleanly to the left of the book; Mobile portrait: candle cleanly ABOVE the book!
+    // Desktop spread: keep book centered & place candle snugly to its left; Mobile portrait: candle neatly higher above book!
     if (layoutMode === 'single') {
-      this.candleGroup.position.set(-0.18, pageH * 0.5 + 0.52, -0.415);
-      this.candleGroup.scale.setScalar(0.86);
+      this.candleGroup.position.set(-0.06, pageH * 0.5 + 0.34, -0.415);
+      this.candleGroup.scale.setScalar(0.76);
     } else {
-      this.candleGroup.position.set(-pageW - 0.56, 0.36, -0.415);
-      this.candleGroup.scale.setScalar(0.96);
+      this.candleGroup.position.set(-pageW - 0.34, 0.22, -0.415);
+      this.candleGroup.scale.setScalar(0.86);
     }
 
     const lightScale = 0.46 + roomLight * 0.84;
 
     this.candleGroup.visible = mode === 'candle';
-    this.windowBeamMesh.visible = mode === 'room';
     this.windowSunDeskMesh.visible = mode === 'window';
     this.windowPageBeamMesh.visible = mode === 'window';
+    this.windowFoliageMesh.visible = mode === 'window';
     this.lampVignetteMesh.visible = mode === 'lamp';
 
     if (mode === 'room') {
-      // ROOM LIGHT: Exact preserved crisp balanced daylight (unchanged from previous Window Daylight!)
+      // ROOM LIGHT: Clean, plain, even room lighting (exact brightness & crisp text, zero window spot patches!)
       if (theme === 'warm-wooden') {
         this.scene.background = new THREE.Color(0x2e1f15);
         this.deskMat.map = this.deskWoodTex;
         this.deskMat.color.setHex(0x6e4e36);
         this.deskMat.roughness = 0.8;
         this.ambientLight.groundColor.setHex(0x463020);
-        this.windowBeamMat.opacity = 0.52;
       } else if (theme === 'ivory-studio') {
         this.scene.background = new THREE.Color(0xc4b8a5);
         this.deskMat.map = null;
         this.deskMat.color.setHex(0xb7aa95);
         this.deskMat.roughness = 0.94;
         this.ambientLight.groundColor.setHex(0xa89b87);
-        this.windowBeamMat.opacity = 0.72;
       } else {
         this.scene.background = new THREE.Color(0xc8d2de);
         this.deskMat.map = null;
         this.deskMat.color.setHex(0xbfc9d6);
         this.deskMat.roughness = 0.92;
         this.ambientLight.groundColor.setHex(0xb4c0ce);
-        this.windowBeamMat.opacity = 0.84;
       }
       this.deskMat.needsUpdate = true;
 
@@ -798,43 +933,46 @@ export class AmbienceRig {
       this.scene.environmentIntensity = 0.25 * lightScale * themeBoost;
 
       this.ambientLight.color.setHex(0xf4f9ff);
-      this.ambientLight.intensity = 0.5 * lightScale * themeBoost;
+      this.ambientLight.intensity = 0.52 * lightScale * themeBoost;
 
       this.keyLight.color.setHex(0xfafcff);
-      this.keyLight.position.set(-5.8, 3.6, 4.7);
+      this.keyLight.position.set(-1.6, 3.2, 5.4);
       this.keyLight.intensity = 1.18 * lightScale * themeBoost;
 
       this.fillLight.color.setHex(0xd8e8ff);
-      this.fillLight.position.set(5.2, -0.8, 4.4);
-      this.fillLight.intensity = 0.34 * lightScale;
+      this.fillLight.position.set(3.8, -0.6, 4.8);
+      this.fillLight.intensity = 0.36 * lightScale;
 
       this.lampSpot.visible = false;
     } else if (mode === 'window') {
-      // WINDOW DAYLIGHT: Realistic daytime sunlit window — gentle golden-white morning sun streaming diagonally across the book!
+      // WINDOW DAYLIGHT: Gentle front-window morning sun + subtle dappled nature leaf shadows (realistic & comfortable to read!)
       if (theme === 'warm-wooden') {
-        this.scene.background = new THREE.Color(0x3a2617);
+        this.scene.background = new THREE.Color(0x3a2719);
         this.deskMat.map = this.deskWoodTex;
-        this.deskMat.color.setHex(0x886240);
+        this.deskMat.color.setHex(0x845e3e);
         this.deskMat.roughness = 0.78;
         this.ambientLight.groundColor.setHex(0x523924);
         this.windowSunDeskMat.opacity = 0.72;
-        this.windowPageBeamMat.opacity = 0.13;
+        this.windowPageBeamMat.opacity = 0.12;
+        this.windowFoliageMat.opacity = 0.4;
       } else if (theme === 'ivory-studio') {
         this.scene.background = new THREE.Color(0xd2c4ae);
         this.deskMat.map = null;
         this.deskMat.color.setHex(0xc8b89f);
         this.deskMat.roughness = 0.92;
         this.ambientLight.groundColor.setHex(0xb5a48c);
-        this.windowSunDeskMat.opacity = 0.85;
-        this.windowPageBeamMat.opacity = 0.14;
+        this.windowSunDeskMat.opacity = 0.8;
+        this.windowPageBeamMat.opacity = 0.13;
+        this.windowFoliageMat.opacity = 0.35;
       } else {
         this.scene.background = new THREE.Color(0xd3dce4);
         this.deskMat.map = null;
         this.deskMat.color.setHex(0xc9d2db);
         this.deskMat.roughness = 0.9;
         this.ambientLight.groundColor.setHex(0xbec8d2);
-        this.windowSunDeskMat.opacity = 0.9;
-        this.windowPageBeamMat.opacity = 0.13;
+        this.windowSunDeskMat.opacity = 0.84;
+        this.windowPageBeamMat.opacity = 0.12;
+        this.windowFoliageMat.opacity = 0.32;
       }
       this.deskMat.needsUpdate = true;
 
@@ -843,27 +981,27 @@ export class AmbienceRig {
 
       this.scene.environmentIntensity = 0.24 * lightScale * themeBoost;
 
-      // Natural daytime sky hemisphere + warm sunlit floor bounce
-      this.ambientLight.color.setHex(0xfff6e5);
-      this.ambientLight.intensity = 0.42 * lightScale * themeBoost;
+      // Soft natural daytime sky hemisphere + warm sunlit sill bounce
+      this.ambientLight.color.setHex(0xfff7ea);
+      this.ambientLight.intensity = 0.46 * lightScale * themeBoost;
 
-      // Low-angle diagonal warm natural morning sun from the side window
-      this.keyLight.color.setHex(0xffeed0);
-      this.keyLight.position.set(-6.8, 4.4, 3.8);
-      this.keyLight.intensity = 1.32 * lightScale * themeBoost;
+      // Gentle daytime sunlight streaming from the front/upper-front window ahead of the book
+      this.keyLight.color.setHex(0xfff1d6);
+      this.keyLight.position.set(0.55, 5.4, 4.4);
+      this.keyLight.intensity = 1.24 * lightScale * themeBoost;
 
-      // Cool blue outdoor sky fill bouncing from the shadowed opposite side
-      this.fillLight.color.setHex(0xc8dfff);
-      this.fillLight.position.set(5.6, -1.2, 4.2);
-      this.fillLight.intensity = 0.36 * lightScale;
+      // Soft cool outdoor sky fill from the opposite front edge
+      this.fillLight.color.setHex(0xcce2ff);
+      this.fillLight.position.set(-2.4, -2.4, 4.6);
+      this.fillLight.intensity = 0.34 * lightScale;
 
-      // Soft warm sun-patch spotlight casting a gentle sunlit window glow onto the left/center spread
+      // Subtle warm front-window sunlight pool grazing the upper desk & book
       this.lampSpot.visible = true;
-      this.lampSpot.color.setHex(0xffe9be);
-      this.lampSpot.position.set(-3.2, 2.5, 4.4);
-      this.lampSpot.intensity = 0.95 * lightScale * themeBoost;
-      this.lampSpot.angle = Math.PI / 2.6;
-      this.lampSpot.penumbra = 0.88;
+      this.lampSpot.color.setHex(0xffefd0);
+      this.lampSpot.position.set(0.15, 3.6, 4.2);
+      this.lampSpot.intensity = 0.78 * lightScale * themeBoost;
+      this.lampSpot.angle = Math.PI / 2.3;
+      this.lampSpot.penumbra = 0.92;
     } else if (mode === 'candle') {
       // CANDLELIGHT: Exact beloved warm flickering candlelight ambience
       this.scene.background = new THREE.Color(0x130b06);
@@ -1031,9 +1169,9 @@ export class AmbienceRig {
     this.scene.remove(this.lampSpot);
     this.scene.remove(this.lampVignetteMesh);
     this.scene.remove(this.candleGroup);
-    this.scene.remove(this.windowBeamMesh);
     this.scene.remove(this.windowSunDeskMesh);
     this.scene.remove(this.windowPageBeamMesh);
+    this.scene.remove(this.windowFoliageMesh);
     for (const item of this.disposables) {
       item.dispose();
     }

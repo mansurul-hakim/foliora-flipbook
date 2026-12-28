@@ -145,7 +145,7 @@ export class BookshelfScene {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.NeutralToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 0.94;
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
@@ -156,7 +156,7 @@ export class BookshelfScene {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(palette.background);
 
-    // Physical studio IBL reflections (RoomEnvironment -> PMREM) for natural light bounce
+    // Physical studio IBL reflections (RoomEnvironment -> PMREM) calibrated for rich matte-satin covers
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const roomEnv = new RoomEnvironment();
     this.envRT = pmrem.fromScene(roomEnv, 0.04);
@@ -168,17 +168,17 @@ export class BookshelfScene {
     this.camera = new THREE.PerspectiveCamera(35, width / height, 0.1, 60);
     this.updateCameraFraming(width, height);
 
-    // Studio-grade directional key + soft gallery shadow + fill + warm bookcase shelf spotlight
+    // Balanced studio directional key + soft gallery shadow + fill + gentle wood rim light
     this.ambientLight = new THREE.HemisphereLight(
       palette.ambientColor,
       palette.background,
-      palette.ambientIntensity * 1.12
+      palette.ambientIntensity
     );
     this.scene.add(this.ambientLight);
 
     this.keyLight = new THREE.DirectionalLight(
       palette.keyLightColor,
-      palette.keyLightIntensity * 1.12
+      palette.keyLightIntensity
     );
     this.keyLight.position.set(-4.2, 6.2, 7.2);
     this.keyLight.castShadow = true;
@@ -196,20 +196,20 @@ export class BookshelfScene {
 
     this.fillLight = new THREE.DirectionalLight(
       palette.fillLightColor,
-      palette.fillLightIntensity * 1.15
+      palette.fillLightIntensity
     );
     this.fillLight.position.set(5.4, 2.4, 5.8);
     this.scene.add(this.fillLight);
 
     this.rimLight = new THREE.PointLight(
       palette.rimLightColor,
-      palette.rimLightIntensity * 1.6,
-      18
+      palette.rimLightIntensity,
+      16
     );
     this.rimLight.position.set(0, 2.4, 4.2);
     this.scene.add(this.rimLight);
 
-    // Shared procedural PBR textures & materials
+    // Shared procedural PBR textures & materials (plain natural woody back panel across all 3 themes!)
     this.woodTex = createWoodTexture(
       palette.woodBase,
       palette.woodGrain,
@@ -230,18 +230,18 @@ export class BookshelfScene {
     this.lipWoodMat = new THREE.MeshStandardMaterial({
       map: this.woodTex,
       color: new THREE.Color(palette.woodHighlight),
-      roughness: Math.max(0.32, palette.woodRoughness - 0.14),
-      metalness: 0.08,
+      roughness: Math.max(0.36, palette.woodRoughness - 0.12),
+      metalness: 0.06,
     });
     this.backPanelMat = new THREE.MeshStandardMaterial({
       map: this.backPanelTex,
-      roughness: 0.84,
+      roughness: 0.82,
       metalness: 0.02,
     });
     this.shelfGlowMat = new THREE.MeshBasicMaterial({
-      color: initialTheme === 'warm-wooden' ? 0xffdfb0 : 0xfffbf2,
+      color: initialTheme === 'warm-wooden' ? 0xffdfb0 : 0xfff8eb,
       transparent: true,
-      opacity: initialTheme === 'warm-wooden' ? 0.55 : 0.36,
+      opacity: initialTheme === 'warm-wooden' ? 0.36 : 0.22,
     });
 
     this.linenBumpTex = createLinenClothBumpTexture();
@@ -259,6 +259,12 @@ export class BookshelfScene {
     dom.addEventListener('pointerup', this.handlePointerUp);
     dom.addEventListener('pointerleave', this.handlePointerLeave);
     dom.addEventListener('wheel', this.handleWheel, { passive: false });
+    dom.addEventListener('webglcontextlost', this.handleContextLost, false);
+    dom.addEventListener(
+      'webglcontextrestored',
+      this.handleContextRestored,
+      false
+    );
 
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
     this.resizeObserver.observe(container);
@@ -268,10 +274,9 @@ export class BookshelfScene {
   }
 
   private computeColumns(width: number): number {
-    if (width < 560) return 2;
-    if (width < 840) return 3;
-    if (width < 1180) return 4;
-    return 5;
+    if (width < 520) return 2;
+    if (width < 800) return 3;
+    return 4;
   }
 
   private updateCameraFraming(width: number, height: number): void {
@@ -279,12 +284,12 @@ export class BookshelfScene {
     this.camera.aspect = aspect;
 
     const cols = this.computeColumns(width);
-    const shelfContentWidth = cols * 1.96 + 1.1;
+    const shelfContentWidth = cols * 1.9 + 1.55;
     const vFovRad = THREE.MathUtils.degToRad(this.camera.fov);
     const hFovRad = 2 * Math.atan(Math.tan(vFovRad / 2) * aspect);
 
-    const distForWidth = (shelfContentWidth * 0.52) / Math.tan(hFovRad / 2);
-    const distZ = clamp(distForWidth, 5.2, 9.6);
+    const distForWidth = (shelfContentWidth * 0.54) / Math.tan(hFovRad / 2);
+    const distZ = clamp(distForWidth, 5.4, 9.8);
 
     this.camera.position.set(0, -this.scrollY + 0.16, distZ);
     this.camera.lookAt(0, -this.scrollY - 0.18, 0);
@@ -301,14 +306,14 @@ export class BookshelfScene {
 
     this.ambientLight.color.setHex(palette.ambientColor);
     this.ambientLight.groundColor.setHex(palette.background);
-    this.ambientLight.intensity = palette.ambientIntensity * 1.12;
+    this.ambientLight.intensity = palette.ambientIntensity;
 
     this.keyLight.color.setHex(palette.keyLightColor);
-    this.keyLight.intensity = palette.keyLightIntensity * 1.12;
+    this.keyLight.intensity = palette.keyLightIntensity;
     this.fillLight.color.setHex(palette.fillLightColor);
-    this.fillLight.intensity = palette.fillLightIntensity * 1.15;
+    this.fillLight.intensity = palette.fillLightIntensity;
     this.rimLight.color.setHex(palette.rimLightColor);
-    this.rimLight.intensity = palette.rimLightIntensity * 1.6;
+    this.rimLight.intensity = palette.rimLightIntensity;
 
     const oldWood = this.woodTex;
     const oldBack = this.backPanelTex;
@@ -330,17 +335,24 @@ export class BookshelfScene {
 
     this.lipWoodMat.map = this.woodTex;
     this.lipWoodMat.color.set(palette.woodHighlight);
-    this.lipWoodMat.roughness = Math.max(0.32, palette.woodRoughness - 0.14);
+    this.lipWoodMat.roughness = Math.max(0.36, palette.woodRoughness - 0.12);
     this.lipWoodMat.needsUpdate = true;
 
     this.backPanelMat.map = this.backPanelTex;
     this.backPanelMat.needsUpdate = true;
 
     this.shelfGlowMat.color.setHex(
-      theme === 'warm-wooden' ? 0xffdfb0 : 0xfffbf2
+      theme === 'warm-wooden' ? 0xffdfb0 : 0xfff8eb
     );
-    this.shelfGlowMat.opacity = theme === 'warm-wooden' ? 0.55 : 0.36;
+    this.shelfGlowMat.opacity = theme === 'warm-wooden' ? 0.36 : 0.22;
     this.shelfGlowMat.needsUpdate = true;
+
+    for (const child of this.shelfGroup.children) {
+      if (child instanceof THREE.PointLight) {
+        child.color.setHex(theme === 'warm-wooden' ? 0xffe0b2 : 0xfff8eb);
+        child.intensity = theme === 'warm-wooden' ? 0.82 : 0.42;
+      }
+    }
 
     oldWood.dispose();
     oldBack.dispose();
@@ -555,15 +567,15 @@ export class BookshelfScene {
       glowBar.position.set(0, ceilingY, 0.24);
       this.shelfGroup.add(glowBar);
 
-      // Dedicated gallery bay fill light for first 3 visible rows (keeps book covers & shelves vividly lit!)
+      // Soft gallery bay fill light for first 3 visible rows (warms wood shelves without overexposing covers)
       if (row < 3) {
         const bayLight = new THREE.PointLight(
-          this.theme === 'warm-wooden' ? 0xffe0b2 : 0xfffaf0,
-          this.theme === 'warm-wooden' ? 1.85 : 1.1,
-          8.5,
-          1.45
+          this.theme === 'warm-wooden' ? 0xffe0b2 : 0xfff8eb,
+          this.theme === 'warm-wooden' ? 0.82 : 0.42,
+          7.5,
+          1.6
         );
-        bayLight.position.set(0, ceilingY - 0.25, 1.05);
+        bayLight.position.set(0, ceilingY - 0.16, 0.55);
         this.shelfGroup.add(bayLight);
       }
     }
@@ -801,10 +813,12 @@ export class BookshelfScene {
 
     const frontFaceMat = new THREE.MeshStandardMaterial({
       map: fallbackTex,
+      color: new THREE.Color(0xe6e1d8),
       bumpMap: this.linenBumpTex,
       bumpScale: 0.005,
-      roughness: 0.56,
-      metalness: 0.05,
+      roughness: 0.8,
+      metalness: 0.0,
+      envMapIntensity: 0.18,
     });
     applySharpTextMipBias(frontFaceMat, -0.8);
     const insideCoverMat = new THREE.MeshStandardMaterial({
@@ -1096,6 +1110,20 @@ export class BookshelfScene {
     }
   };
 
+  private handleContextLost = (e: Event): void => {
+    e.preventDefault();
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+  };
+
+  private handleContextRestored = (): void => {
+    if (this.isDisposed) return;
+    this.renderer.shadowMap.needsUpdate = true;
+    this.requestRender();
+  };
+
   public dispose(): void {
     this.isDisposed = true;
     if (this.rafId !== null) {
@@ -1110,6 +1138,8 @@ export class BookshelfScene {
     dom.removeEventListener('pointerup', this.handlePointerUp);
     dom.removeEventListener('pointerleave', this.handlePointerLeave);
     dom.removeEventListener('wheel', this.handleWheel);
+    dom.removeEventListener('webglcontextlost', this.handleContextLost);
+    dom.removeEventListener('webglcontextrestored', this.handleContextRestored);
 
     this.clearBooks();
     this.clearShelfGeometry();

@@ -357,14 +357,18 @@ export class FlipbookScene {
       this.fillLight
     );
 
-    // PBR procedural textures (razor-sharp 1400x2000 half-title flyleaf + clean cloth board bump)
+    // PBR procedural textures (Option A archival inside endpaper + Ex Libris bookplate + cloth board bump)
+    const bindingPalette = pickBookBindingPalette(
+      this.book.id + this.book.title
+    );
     this.linenBumpTex = createLinenClothBumpTexture();
     this.paperEdgeTex = createPaperEdgeTexture(this.paperWarmth);
     this.blankPaperTex = createPaperSurfaceTexture();
     this.coverEndpaperTex = createPaperSurfaceTexture(
       this.book.title,
       this.book.author,
-      this.pageCount
+      this.pageCount,
+      bindingPalette
     );
     this.contactShadowTex = createSoftContactShadowTexture();
     this.disposables.push(
@@ -378,9 +382,9 @@ export class FlipbookScene {
     this.buildBookGeometry();
     this.scene.add(this.bookGroup);
 
-    // Balanced upright framing so the entire top & bottom hardcover border stays visible without zooming out
-    this.bookGroup.rotation.x = -0.058;
-    this.bookGroup.position.y = -0.015;
+    // Upright framing aligned cleanly near the top viewport edge without cropping the page top
+    this.bookGroup.rotation.x = -0.052;
+    this.bookGroup.position.y = 0.014;
 
     this.updateCameraFraming(width, height);
     this.setLightingMode(this.lightingMode);
@@ -395,6 +399,12 @@ export class FlipbookScene {
     dom.addEventListener('pointercancel', this.handlePointerUp);
     dom.addEventListener('pointerleave', this.handlePointerLeave);
     dom.addEventListener('wheel', this.handleWheel, { passive: false });
+    dom.addEventListener('webglcontextlost', this.handleContextLost, false);
+    dom.addEventListener(
+      'webglcontextrestored',
+      this.handleContextRestored,
+      false
+    );
 
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
     this.resizeObserver.observe(container);
@@ -1242,8 +1252,9 @@ export class FlipbookScene {
   }
 
   /**
-   * Close, focused full-viewport book framing keeping 100% of the top & bottom hardcover edge visible,
-   * while cleanly framing the freestanding 3D candle (on the left on desktop, above the book on mobile portrait).
+   * Close, crisp full-viewport book framing aligned right near the top edge of the screen
+   * with zero page cropping and zero wasted top gap, keeping the book centered on desktop Candlelight
+   * and lifted cleanly on mobile portrait Candlelight.
    */
   private updateCameraFraming(width: number, height: number): void {
     const aspect = width / Math.max(height, 1);
@@ -1251,24 +1262,24 @@ export class FlipbookScene {
 
     const candleMarginW =
       this.lightingMode === 'candle' && this.layoutMode === 'spread'
-        ? 1.28
+        ? 0.88
         : 0;
     const candleMarginH =
       this.lightingMode === 'candle' && this.layoutMode === 'single'
-        ? 0.88
+        ? 0.52
         : 0;
     const targetW =
       this.layoutMode === 'single'
-        ? this.pageW * 1.07
-        : this.pageW * 2.1 + candleMarginW;
-    const targetH = this.pageH * 1.08 + candleMarginH;
+        ? this.pageW * 1.035
+        : this.pageW * 2.04 + candleMarginW;
+    const targetH = this.pageH * 1.028 + candleMarginH;
 
     const vFov = THREE.MathUtils.degToRad(this.camera.fov);
     const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect);
 
-    const distH = (targetH * 0.512) / Math.tan(vFov / 2);
-    const distW = (targetW * 0.506) / Math.tan(hFov / 2);
-    this.baseCamZ = clamp(Math.max(distH, distW), 3.15, 10.6);
+    const distH = (targetH * 0.5) / Math.tan(vFov / 2);
+    const distW = (targetW * 0.5) / Math.tan(hFov / 2);
+    this.baseCamZ = clamp(Math.max(distH, distW), 3.05, 10.6);
 
     this.applyCameraTransform();
     this.camera.updateProjectionMatrix();
@@ -1276,21 +1287,23 @@ export class FlipbookScene {
 
   private applyCameraTransform(): void {
     const z = this.baseCamZ / this.zoom;
+    // Desktop Candlelight: keep book centered with candle snugly beside the left edge (zero huge left gap!)
     const candleShiftX =
       this.lightingMode === 'candle' &&
       this.layoutMode === 'spread' &&
       this.zoom <= 1.05
-        ? -0.25
+        ? -0.1
         : 0;
+    // Mobile Candlelight: keep candle higher and book lifted nicely upward
     const candleShiftY =
       this.lightingMode === 'candle' &&
       this.layoutMode === 'single' &&
       this.zoom <= 1.05
-        ? 0.34
+        ? 0.16
         : 0;
     this.camera.position.set(
       this.panX + candleShiftX,
-      this.panY + candleShiftY - 0.032 / this.zoom,
+      this.panY + candleShiftY - 0.022 / this.zoom,
       z
     );
     this.camera.lookAt(
@@ -1828,6 +1841,20 @@ export class FlipbookScene {
     }
   };
 
+  private handleContextLost = (e: Event): void => {
+    e.preventDefault();
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+  };
+
+  private handleContextRestored = (): void => {
+    if (this.isDisposed) return;
+    this.renderer.shadowMap.needsUpdate = true;
+    this.requestRender();
+  };
+
   public dispose(): void {
     this.isDisposed = true;
     if (this.rafId !== null) {
@@ -1843,6 +1870,8 @@ export class FlipbookScene {
     dom.removeEventListener('pointercancel', this.handlePointerUp);
     dom.removeEventListener('pointerleave', this.handlePointerLeave);
     dom.removeEventListener('wheel', this.handleWheel);
+    dom.removeEventListener('webglcontextlost', this.handleContextLost);
+    dom.removeEventListener('webglcontextrestored', this.handleContextRestored);
 
     this.ambienceRig.dispose();
     this.envRT.dispose();

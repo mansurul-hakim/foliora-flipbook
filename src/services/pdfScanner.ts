@@ -130,10 +130,19 @@ async function renderCoverThumbnail(
     return { coverBlob: null, coverAspectRatio: aspectRatio };
   }
 
-  ctx.fillStyle = '#ffffff';
+  // Natural matte book-paper ground so PDF-page covers never look blown-out bright on the 3D shelf
+  ctx.fillStyle = '#f0ebe0';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   await page.render({ canvas, canvasContext: ctx, viewport }).promise;
+
+  // Subtle matte paper print-albedo tone down so pure-white PDF pages look like real printed covers
+  ctx.save();
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.fillStyle = '#f2ede3';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.restore();
+
   const coverBlob = await canvasToCompressedBlob(canvas);
 
   page.cleanup();
