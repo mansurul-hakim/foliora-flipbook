@@ -424,7 +424,7 @@ export function FlipbookReader({
         const session = new PdfBookSession({
           maxCacheEntries: isMobile ? 6 : 8,
           maxAnisotropy: 16,
-          targetWidth: isMobile ? 1560 : 2048,
+          targetWidth: isMobile ? 1480 : 1820,
         });
         sessionRef.current = session;
         await session.load(blob);

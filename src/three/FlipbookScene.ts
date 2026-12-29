@@ -1427,9 +1427,9 @@ export class FlipbookScene {
         : 0;
     const targetW =
       this.layoutMode === 'single'
-        ? this.pageW * 1.01
-        : this.pageW * 1.99 + candleMarginW;
-    const targetH = this.pageH * 1.005 + candleMarginH;
+        ? this.pageW * 1.035
+        : this.pageW * 2.04 + candleMarginW;
+    const targetH = this.pageH * 1.028 + candleMarginH;
 
     const vFov = THREE.MathUtils.degToRad(this.camera.fov);
     const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect);

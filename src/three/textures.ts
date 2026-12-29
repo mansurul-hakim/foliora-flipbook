@@ -1077,7 +1077,7 @@ export function applyRgssSharpTextShader(
     uInkDarken: { value: 0.28 },
   };
 
-  material.customProgramCacheKey = () => 'foliora_rgss_crisp_tiny_v8';
+  material.customProgramCacheKey = () => 'foliora_aniso_smooth_ink_v9';
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uSharpen = uniforms.uSharpen;
     shader.uniforms.uPaperBright = uniforms.uPaperBright;
@@ -1094,32 +1094,27 @@ export function applyRgssSharpTextShader(
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <map_fragment>',
       `#ifdef USE_MAP
-        // High-precision tight 4-tap RGSS at -0.68 LOD bias:
-        // keeps tiny 7-9pt footnotes/labels distinct in Mip 0/1 while preventing stair-stepping!
+        // Nyquist-safe hardware 16x anisotropic trilinear sampling at -0.10 LOD bias (NO harsh negative-LOD
+        // undersampling & NO unsharp ringing!): keeps thin monospace & Bangla stems 100% unbroken and silky-smooth!
         vec2 pxDx = dFdx( vMapUv );
         vec2 pxDy = dFdy( vMapUv );
 
-        vec4 sA = texture2D( map, vMapUv + pxDx * 0.18 + pxDy * 0.075, -0.68 );
-        vec4 sB = texture2D( map, vMapUv - pxDx * 0.18 - pxDy * 0.075, -0.68 );
-        vec4 sC = texture2D( map, vMapUv - pxDx * 0.075 + pxDy * 0.18, -0.68 );
-        vec4 sD = texture2D( map, vMapUv + pxDx * 0.075 - pxDy * 0.18, -0.68 );
-        vec4 centerSample = texture2D( map, vMapUv, -0.72 );
+        vec4 sA = texture2D( map, vMapUv + pxDx * 0.25 + pxDy * 0.10, -0.10 );
+        vec4 sB = texture2D( map, vMapUv - pxDx * 0.25 - pxDy * 0.10, -0.10 );
+        vec4 sC = texture2D( map, vMapUv - pxDx * 0.10 + pxDy * 0.25, -0.10 );
+        vec4 sD = texture2D( map, vMapUv + pxDx * 0.10 - pxDy * 0.25, -0.10 );
+        vec4 centerSample = texture2D( map, vMapUv, -0.12 );
 
-        vec3 rgssCol = ( sA.rgb + sB.rgb + sC.rgb + sD.rgb ) * 0.175 + centerSample.rgb * 0.30;
+        vec3 cleanCol = ( sA.rgb + sB.rgb + sC.rgb + sD.rgb ) * 0.16 + centerSample.rgb * 0.36;
 
-        // Halo-free fine micro-clarity for tiny glyph separation
-        vec3 gentleDetail = clamp( centerSample.rgb - rgssCol, vec3( -0.10 ), vec3( 0.10 ) );
-        vec3 cleanCol = clamp( rgssCol + gentleDetail * ( uSharpen * 0.48 ), 0.0, 1.0 );
-
-        // Deep jet-black letterpress ink curve reaching anti-aliased tiny strokes (up to 0.87 luma)
-        // AND compensating for Bright Studio's brighter room illumination!
+        // Smooth letterpress ink richness restores deep black contrast on thin anti-aliased strokes
+        // WITHOUT dropping pixels or creating jagged "hijibiji" stair-stepping!
         float pageLuma = dot( cleanCol, vec3( 0.2126, 0.7152, 0.0722 ) );
-        float inkMask = 1.0 - smoothstep( 0.05, 0.87, pageLuma );
-        float paperMask = smoothstep( 0.76, 0.94, pageLuma );
-        float inkGamma = 1.0 + uInkDarken * 0.92;
+        float inkMask = 1.0 - smoothstep( 0.05, 0.89, pageLuma );
+        float paperMask = smoothstep( 0.78, 0.95, pageLuma );
+        float inkGamma = 1.0 + ( uInkDarken * 0.88 + uSharpen * 0.18 );
         vec3 richInk = pow( max( cleanCol, vec3( 0.0001 ) ), vec3( inkGamma ) );
-        // Anchor very dark text pixels cleanly toward true black ink so Bright Studio never looks faded
-        richInk = max( richInk - vec3( 0.032 * inkMask * clamp( uInkDarken, 0.2, 1.2 ) ), vec3( 0.0 ) );
+        richInk = max( richInk - vec3( 0.026 * inkMask * clamp( uInkDarken, 0.2, 1.2 ) ), vec3( 0.0 ) );
         cleanCol = mix( cleanCol, richInk, inkMask );
 
         // Highlight-safe paper tone lift preserving matte paper texture
