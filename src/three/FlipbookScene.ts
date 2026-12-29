@@ -67,13 +67,13 @@ function createBeveledCoverBoardGeometry(
   boardH: number,
   boardThick: number
 ): THREE.ExtrudeGeometry {
-  const r = 0.085;
+  // Crisp classic hardcover corners (microscopic 0.012 physical cloth turn-in, never visibly rounded!)
+  const r = 0.012;
   const hw = boardW / 2;
   const hh = boardH / 2;
   const shape = new THREE.Shape();
 
   if (side === 'right') {
-    // Straight flush inner spine edge on left (-hw), rounded bookbinder corners on right (+hw)
     shape.moveTo(-hw, -hh);
     shape.lineTo(hw - r, -hh);
     shape.quadraticCurveTo(hw, -hh, hw, -hh + r);
@@ -82,7 +82,6 @@ function createBeveledCoverBoardGeometry(
     shape.lineTo(-hw, hh);
     shape.closePath();
   } else {
-    // Straight flush inner spine edge on right (+hw), rounded bookbinder corners on left (-hw)
     shape.moveTo(hw, -hh);
     shape.lineTo(hw, hh);
     shape.lineTo(-hw + r, hh);
@@ -92,18 +91,18 @@ function createBeveledCoverBoardGeometry(
     shape.closePath();
   }
 
-  const bevel = 0.016;
+  const bevel = 0.011;
   const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: Math.max(0.016, boardThick - bevel * 2),
+    depth: Math.max(0.022, boardThick - bevel * 2),
     bevelEnabled: true,
     bevelThickness: bevel,
     bevelSize: bevel,
-    bevelSegments: 4,
-    curveSegments: 8,
+    bevelSegments: 3,
+    curveSegments: 4,
   });
 
   // Center along Z so mesh position.z matches board center cleanly
-  geo.translate(0, 0, -(Math.max(0.016, boardThick - bevel * 2) / 2));
+  geo.translate(0, 0, -(Math.max(0.022, boardThick - bevel * 2) / 2));
   geo.computeVertexNormals();
   return geo;
 }
@@ -677,7 +676,7 @@ export class FlipbookScene {
     this.leftPageMat = new THREE.MeshStandardMaterial({
       map: this.coverEndpaperTex,
       bumpMap: this.paperMicroBumpTex,
-      bumpScale: 0.0046,
+      bumpScale: 0.0028,
       roughness: 0.96,
       metalness: 0.0,
       envMapIntensity: 0.14,
@@ -695,7 +694,7 @@ export class FlipbookScene {
     this.rightPageMat = new THREE.MeshStandardMaterial({
       map: this.blankPaperTex,
       bumpMap: this.paperMicroBumpTex,
-      bumpScale: 0.0046,
+      bumpScale: 0.0028,
       roughness: 0.96,
       metalness: 0.0,
       envMapIntensity: 0.14,
@@ -729,7 +728,7 @@ export class FlipbookScene {
     this.turningFrontMat = new THREE.MeshStandardMaterial({
       map: this.blankPaperTex,
       bumpMap: this.paperMicroBumpTex,
-      bumpScale: 0.0042,
+      bumpScale: 0.0026,
       roughness: 0.95,
       metalness: 0.0,
       envMapIntensity: 0.14,
@@ -740,7 +739,7 @@ export class FlipbookScene {
     this.turningBackMat = new THREE.MeshStandardMaterial({
       map: this.blankPaperTex,
       bumpMap: this.paperMicroBumpTex,
-      bumpScale: 0.0042,
+      bumpScale: 0.0026,
       roughness: 0.95,
       metalness: 0.0,
       envMapIntensity: 0.14,

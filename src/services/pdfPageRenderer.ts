@@ -66,14 +66,12 @@ function getRealBookPaperCanvas(): HTMLCanvasElement {
     ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
   }
 
-  // 3. Clean fine horizontal laid-paper weave + uniform matte vellum paper tooth (ZERO dark speckles!)
+  // 3. Pure uniform isotropic matte vellum book-paper tooth (ZERO horizontal lines, ZERO dark spots!)
   const img = ctx.getImageData(0, 0, w, h);
   const d = img.data;
   for (let y = 0; y < h; y += 2) {
-    // Gentle authentic laid book-paper horizontal rib
-    const laidRib = Math.sin((y / h) * Math.PI * 190) * 1.65;
     for (let x = 0; x < w; x += 2) {
-      const coarse = (rand() + rand() - 1.0) * 4.4 + laidRib;
+      const coarse = (rand() + rand() - 1.0) * 4.6;
       for (let dy = 0; dy < 2 && y + dy < h; dy++) {
         for (let dx = 0; dx < 2 && x + dx < w; dx++) {
           const idx = ((y + dy) * w + (x + dx)) * 4;
@@ -157,13 +155,13 @@ function enhancePrintInkContrast(
       if (maxC - minC > 28) continue;
 
       const norm = maxC / 255;
-      // Smooth letterpress gamma keeps regular & thin fonts crisp without jagged stair-stepping
-      const darkened = Math.pow(norm, 1.24);
+      // Rich, well-inked print gamma keeps regular & thin strokes dark & crisp without stair-stepping
+      const darkened = Math.pow(norm, 1.34);
       const scale = norm > 0.001 ? darkened / norm : 0;
 
-      data[i] = Math.max(8, Math.round(r * scale));
-      data[i + 1] = Math.max(7, Math.round(g * scale));
-      data[i + 2] = Math.max(6, Math.round(b * scale));
+      data[i] = Math.max(7, Math.round(r * scale));
+      data[i + 1] = Math.max(6, Math.round(g * scale));
+      data[i + 2] = Math.max(5, Math.round(b * scale));
     }
 
     ctx.putImageData(img, 0, 0);

@@ -991,9 +991,8 @@ export async function loadCoverBlobTexture(
 }
 
 /**
- * Generates a clean, spot-free tactile book-paper micro-bump texture (fine horizontal
- * laid-paper grain + soft matte vellum tooth) so directional light in Room Light,
- * Window Daylight, Home Lamp, and Candlelight gives real physical paper feel without dark spots.
+ * Generates a clean, stripe-free, spot-free tactile matte book-paper micro-bump texture
+ * (pure isotropic uncoated cotton-vellum grain, ZERO horizontal stripes or dark spots).
  */
 export function createPaperMicroBumpTexture(): THREE.CanvasTexture {
   const size = 256;
@@ -1012,18 +1011,11 @@ export function createPaperMicroBumpTexture(): THREE.CanvasTexture {
     };
 
     for (let y = 0; y < size; y++) {
-      // Ultra-subtle natural horizontal laid book-paper rib modulation
-      const laidWave = Math.sin((y / size) * Math.PI * 36) * 5.5;
       for (let x = 0; x < size; x++) {
         const idx = (y * size + x) * 4;
-        // Soft isotropic matte vellum tooth (zero harsh speckles)
-        const grain =
-          (rand() + rand() - 1.0) * 14 +
-          Math.sin((x / size) * Math.PI * 10 + (y / size) * Math.PI * 6) * 3;
-        const v = Math.max(
-          92,
-          Math.min(164, Math.round(128 + laidWave + grain))
-        );
+        // Pure isotropic matte uncoated vellum tooth (no directional stripes or dots)
+        const grain = (rand() + rand() - 1.0) * 14.5;
+        const v = Math.max(96, Math.min(160, Math.round(128 + grain)));
         d[idx] = v;
         d[idx + 1] = v;
         d[idx + 2] = v;
@@ -1036,7 +1028,7 @@ export function createPaperMicroBumpTexture(): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(3.2, 4.4);
+  tex.repeat.set(3.4, 4.6);
   tex.needsUpdate = true;
   return tex;
 }
@@ -1071,22 +1063,21 @@ export interface RgssSharpUniforms {
 }
 
 /**
- * Clean 4-Tap Rotated-Grid Supersampling (RGSS) shader for book pages:
- * - Smoothly anti-aliases thin regular Bangla & English fonts at normal 1x reading distance
- *   WITHOUT harsh unsharp ringing or jagged "hijibiji" stair-stepping
- * - Preserves natural letterpress ink depth while keeping real paper tone & bump texture crisp
- *   across Room Light, Window Daylight, Home Lamp, and Candlelight!
+ * Calibrated 4-Tap Rotated-Grid Supersampling (RGSS) shader for book pages:
+ * - Tight sub-pixel RGSS taps deliver crisp focus + silky anti-aliasing (zero "hijibiji", zero blur!)
+ * - Rich black letterpress ink weight so regular & thin Bangla/English fonts read effortlessly at 1x
+ * - Highlight-safe paper tone lift preserving subtle matte paper texture across all themes
  */
 export function applyRgssSharpTextShader(
   material: THREE.MeshStandardMaterial
 ): RgssSharpUniforms {
   const uniforms: RgssSharpUniforms = {
-    uSharpen: { value: 0.25 },
+    uSharpen: { value: 0.28 },
     uPaperBright: { value: 0.03 },
-    uInkDarken: { value: 0.22 },
+    uInkDarken: { value: 0.28 },
   };
 
-  material.customProgramCacheKey = () => 'foliora_rgss_smooth_paper_v6';
+  material.customProgramCacheKey = () => 'foliora_rgss_crisp_ink_v7';
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uSharpen = uniforms.uSharpen;
     shader.uniforms.uPaperBright = uniforms.uPaperBright;
@@ -1103,32 +1094,32 @@ export function applyRgssSharpTextShader(
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <map_fragment>',
       `#ifdef USE_MAP
-        // True 4-tap Rotated-Grid Supersampling (RGSS) average at balanced anisotropic LOD:
-        // produces silky-smooth thin & regular Bangla/English text with ZERO harsh ringing or "hijibiji" aliasing!
+        // Tight sub-pixel 4-tap RGSS at -0.52 LOD bias:
+        // crisp focus with silky anti-aliasing — neither blurry/jhapsha nor jagged/hijibiji!
         vec2 pxDx = dFdx( vMapUv );
         vec2 pxDy = dFdy( vMapUv );
 
-        vec4 sA = texture2D( map, vMapUv + pxDx * 0.34 + pxDy * 0.14, -0.32 );
-        vec4 sB = texture2D( map, vMapUv - pxDx * 0.34 - pxDy * 0.14, -0.32 );
-        vec4 sC = texture2D( map, vMapUv - pxDx * 0.14 + pxDy * 0.34, -0.32 );
-        vec4 sD = texture2D( map, vMapUv + pxDx * 0.14 - pxDy * 0.34, -0.32 );
-        vec4 centerSample = texture2D( map, vMapUv, -0.32 );
+        vec4 sA = texture2D( map, vMapUv + pxDx * 0.22 + pxDy * 0.09, -0.52 );
+        vec4 sB = texture2D( map, vMapUv - pxDx * 0.22 - pxDy * 0.09, -0.52 );
+        vec4 sC = texture2D( map, vMapUv - pxDx * 0.09 + pxDy * 0.22, -0.52 );
+        vec4 sD = texture2D( map, vMapUv + pxDx * 0.09 - pxDy * 0.22, -0.52 );
+        vec4 centerSample = texture2D( map, vMapUv, -0.56 );
 
-        vec3 rgssCol = ( sA.rgb + sB.rgb + sC.rgb + sD.rgb ) * 0.22 + centerSample.rgb * 0.12;
+        vec3 rgssCol = ( sA.rgb + sB.rgb + sC.rgb + sD.rgb ) * 0.185 + centerSample.rgb * 0.26;
 
-        // Ultra-gentle, artifact-free micro-clarity (no haloing or jagged edges on thin glyphs)
-        vec3 gentleDetail = clamp( centerSample.rgb - rgssCol, vec3( -0.07 ), vec3( 0.07 ) );
-        vec3 cleanCol = clamp( rgssCol + gentleDetail * ( uSharpen * 0.32 ), 0.0, 1.0 );
+        // Subtle, halo-free micro-clarity restoring crisp letter edges without stair-stepping
+        vec3 gentleDetail = clamp( centerSample.rgb - rgssCol, vec3( -0.09 ), vec3( 0.09 ) );
+        vec3 cleanCol = clamp( rgssCol + gentleDetail * ( uSharpen * 0.42 ), 0.0, 1.0 );
 
-        // Balanced natural ink richness for crisp legibility without bloating thin character counters
+        // Rich, well-inked letterpress black contrast on regular & thin text strokes
         float pageLuma = dot( cleanCol, vec3( 0.2126, 0.7152, 0.0722 ) );
-        float inkMask = 1.0 - smoothstep( 0.08, 0.76, pageLuma );
-        float paperMask = smoothstep( 0.70, 0.94, pageLuma );
-        float inkGamma = 1.0 + uInkDarken * 0.52;
+        float inkMask = 1.0 - smoothstep( 0.06, 0.80, pageLuma );
+        float paperMask = smoothstep( 0.72, 0.94, pageLuma );
+        float inkGamma = 1.0 + uInkDarken * 0.78;
         cleanCol = mix( cleanCol, pow( max( cleanCol, vec3( 0.0001 ) ), vec3( inkGamma ) ), inkMask );
 
-        // Highlight-safe paper tone lift so bright themes never wash out subtle paper grain
-        float softLift = clamp( uPaperBright * 0.48, 0.0, 0.11 );
+        // Highlight-safe paper tone lift so bright themes preserve subtle matte paper warmth
+        float softLift = clamp( uPaperBright * 0.46, 0.0, 0.11 );
         vec3 liftedPaper = 1.0 - ( 1.0 - cleanCol ) * ( 1.0 - softLift );
         cleanCol = mix( cleanCol, clamp( liftedPaper, 0.0, 0.955 ), paperMask );
 

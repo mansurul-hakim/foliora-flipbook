@@ -140,9 +140,10 @@ export class BookshelfScene {
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
-      alpha: false,
+      alpha: true,
       powerPreference: 'default',
     });
+    this.renderer.setClearColor(0x000000, 0);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.setSize(width, height);
     this.renderer.shadowMap.enabled = true;
@@ -157,7 +158,7 @@ export class BookshelfScene {
 
     const palette = SHELF_THEME_PALETTES[initialTheme];
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(palette.background);
+    this.scene.background = null;
 
     // Physical studio IBL reflections (RoomEnvironment -> PMREM) calibrated for rich matte-satin covers
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -301,7 +302,7 @@ export class BookshelfScene {
     this.theme = theme;
     const palette = SHELF_THEME_PALETTES[theme];
 
-    this.scene.background = new THREE.Color(palette.background);
+    this.scene.background = null;
     this.scene.environmentIntensity = palette.envIntensity;
 
     this.ambientLight.color.setHex(palette.ambientColor);
