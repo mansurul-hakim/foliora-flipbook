@@ -48,6 +48,7 @@ export interface AppPreferences {
   paperWarmth: number; // 0 to 1
   roomLight: number; // 0 to 1 (fixed standard initial default: 0.72)
   ownerName: string; // Optional reader name shown as "<Name>'s Personal Library"
+  hasSeenAmbienceTip: boolean; // Shows the 3-second Environment indicator once on first open
 }
 
 export interface ScanProgress {

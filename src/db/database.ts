@@ -9,11 +9,12 @@ import type {
 } from '../types/book';
 
 export const DEFAULT_PREFERENCES: AppPreferences = {
-  theme: 'warm-wooden',
-  lightingMode: 'room',
-  paperWarmth: 0.06,
+  theme: 'ivory-studio',
+  lightingMode: 'window',
+  paperWarmth: 0.08,
   roomLight: 0.72,
   ownerName: '',
+  hasSeenAmbienceTip: false,
 };
 
 /**
@@ -146,6 +147,7 @@ export async function getPreferences(): Promise<AppPreferences> {
   const paperWarmth = map.get('paperWarmth');
   const roomLight = map.get('roomLight');
   const ownerName = map.get('ownerName');
+  const hasSeenAmbienceTip = map.get('hasSeenAmbienceTip');
 
   return {
     theme,
@@ -169,6 +171,10 @@ export async function getPreferences(): Promise<AppPreferences> {
       typeof ownerName === 'string'
         ? ownerName.trim()
         : DEFAULT_PREFERENCES.ownerName,
+    hasSeenAmbienceTip:
+      typeof hasSeenAmbienceTip === 'boolean'
+        ? hasSeenAmbienceTip
+        : DEFAULT_PREFERENCES.hasSeenAmbienceTip,
   };
 }
 
@@ -190,6 +196,12 @@ export async function savePreferences(
   }
   if (patch.ownerName !== undefined) {
     entries.push({ key: 'ownerName', value: patch.ownerName.trim() });
+  }
+  if (patch.hasSeenAmbienceTip !== undefined) {
+    entries.push({
+      key: 'hasSeenAmbienceTip',
+      value: patch.hasSeenAmbienceTip,
+    });
   }
 
   if (entries.length > 0) {

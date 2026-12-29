@@ -242,6 +242,8 @@ interface FlipbookReaderProps {
   book: BookRecord;
   theme: ShelfTheme;
   ownerName?: string;
+  hasSeenAmbienceTip?: boolean;
+  onAmbienceTipSeen?: () => void;
   initialLightingMode: LightingMode;
   initialPaperWarmth: number;
   initialRoomLight: number;
@@ -271,6 +273,8 @@ export function FlipbookReader({
   book,
   theme,
   ownerName = '',
+  hasSeenAmbienceTip = true,
+  onAmbienceTipSeen,
   initialLightingMode,
   initialPaperWarmth,
   initialRoomLight,
@@ -284,10 +288,12 @@ export function FlipbookReader({
   const sceneRef = useRef<FlipbookScene | null>(null);
   const sessionRef = useRef<PdfBookSession | null>(null);
   const idleTimerRef = useRef<number | null>(null);
+  const ambienceTipTriggeredRef = useRef(false);
 
   const [pdfSession, setPdfSession] = useState<PdfBookSession | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [showAmbienceTip, setShowAmbienceTip] = useState(false);
 
   const [readerState, setReaderState] = useState<FlipbookStateSnapshot>({
     currentPage: clamp(book.lastPage || 1, 1, book.pageCount),
@@ -333,11 +339,16 @@ export function FlipbookReader({
     return set;
   }, [book.toc]);
 
-  const callbacksRef = useRef({ onBookUpdated, onClose });
+  const callbacksRef = useRef({
+    onBookUpdated,
+    onClose,
+    onAmbienceTipSeen,
+  });
   useEffect(() => {
     callbacksRef.current.onBookUpdated = onBookUpdated;
     callbacksRef.current.onClose = onClose;
-  }, [onBookUpdated, onClose]);
+    callbacksRef.current.onAmbienceTipSeen = onAmbienceTipSeen;
+  }, [onBookUpdated, onClose, onAmbienceTipSeen]);
 
   const wakeChrome = useCallback(() => {
     setIsChromeIdle(false);
@@ -364,7 +375,31 @@ export function FlipbookReader({
     };
   }, []);
 
-  // Keep chrome visible while any drawer is open
+  // First-time user onboarding tip: triggers once when the first book finishes opening
+  useEffect(() => {
+    if (
+      isLoading ||
+      loadError ||
+      hasSeenAmbienceTip ||
+      ambienceTipTriggeredRef.current
+    ) {
+      return;
+    }
+    ambienceTipTriggeredRef.current = true;
+    setShowAmbienceTip(true);
+    callbacksRef.current.onAmbienceTipSeen?.();
+  }, [isLoading, loadError, hasSeenAmbienceTip]);
+
+  // Auto-hide the first-time Environment tip cleanly after 3 seconds
+  useEffect(() => {
+    if (!showAmbienceTip) return;
+    const timer = window.setTimeout(() => {
+      setShowAmbienceTip(false);
+    }, 3000);
+    return () => window.clearTimeout(timer);
+  }, [showAmbienceTip]);
+
+  // Keep chrome visible while any drawer is open (and keep right FAB visible during the 3s onboarding tip)
   const chromeDimmed =
     isChromeIdle && !isTocOpen && !isPagesOpen && !isAmbienceOpen;
 
@@ -389,7 +424,7 @@ export function FlipbookReader({
         const session = new PdfBookSession({
           maxCacheEntries: isMobile ? 6 : 8,
           maxAnisotropy: 16,
-          targetWidth: isMobile ? 1480 : 1820,
+          targetWidth: isMobile ? 1560 : 2048,
         });
         sessionRef.current = session;
         await session.load(blob);
@@ -771,14 +806,32 @@ export function FlipbookReader({
         </div>
       </header>
 
+      {/* First-time 3-second Reading Environment Onboarding Tip */}
+      {showAmbienceTip && !isAmbienceOpen && (
+        <div
+          id="reader-ambience-tip"
+          className="reader-ambience-tip"
+          role="status"
+          aria-live="polite"
+        >
+          <span className="reader-ambience-tip-title">
+            Reading Environments
+          </span>
+          <span className="reader-ambience-tip-desc">
+            Switch Window Daylight, Candlelight, Lamp &amp; nature sounds here
+          </span>
+        </div>
+      )}
+
       {/* Right-Side Floating Ambience / Modes Icon */}
       <button
         id="btn-ambience-toggle"
         type="button"
-        className={`reader-right-fab ${chromeDimmed ? 'chrome-dimmed' : ''} ${isAmbienceOpen ? 'active' : ''}`}
+        className={`reader-right-fab ${chromeDimmed && !showAmbienceTip ? 'chrome-dimmed' : ''} ${isAmbienceOpen ? 'active' : ''} ${showAmbienceTip ? 'tip-highlight' : ''}`}
         title="Reading Ambience & Environment Modes"
         aria-label="Open Reading Ambience Modes"
         onClick={() => {
+          setShowAmbienceTip(false);
           setIsTocOpen(false);
           setIsPagesOpen(false);
           setIsAmbienceOpen((open) => !open);

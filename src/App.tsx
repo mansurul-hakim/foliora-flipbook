@@ -63,6 +63,9 @@ export function App() {
   );
   const [roomLight, setRoomLight] = useState(DEFAULT_PREFERENCES.roomLight);
   const [ownerName, setOwnerName] = useState(DEFAULT_PREFERENCES.ownerName);
+  const [hasSeenAmbienceTip, setHasSeenAmbienceTip] = useState(
+    DEFAULT_PREFERENCES.hasSeenAmbienceTip
+  );
   const [isEditingName, setIsEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
   const [shelfMode, setShelfMode] = useState<'3d' | 'grid'>('3d');
@@ -99,6 +102,7 @@ export function App() {
         setPaperWarmth(prefs.paperWarmth);
         setRoomLight(prefs.roomLight);
         setOwnerName(prefs.ownerName);
+        setHasSeenAmbienceTip(prefs.hasSeenAmbienceTip);
         document.documentElement.setAttribute('data-theme', prefs.theme);
       } catch (err) {
         console.error('Failed to load local library:', err);
@@ -458,6 +462,11 @@ export function App() {
             book={readingBook}
             theme={theme}
             ownerName={ownerName}
+            hasSeenAmbienceTip={hasSeenAmbienceTip}
+            onAmbienceTipSeen={() => {
+              setHasSeenAmbienceTip(true);
+              void savePreferences({ hasSeenAmbienceTip: true });
+            }}
             initialLightingMode={lightingMode}
             initialPaperWarmth={paperWarmth}
             initialRoomLight={roomLight}

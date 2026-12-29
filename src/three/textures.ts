@@ -1077,7 +1077,7 @@ export function applyRgssSharpTextShader(
     uInkDarken: { value: 0.28 },
   };
 
-  material.customProgramCacheKey = () => 'foliora_rgss_crisp_ink_v7';
+  material.customProgramCacheKey = () => 'foliora_rgss_crisp_tiny_v8';
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uSharpen = uniforms.uSharpen;
     shader.uniforms.uPaperBright = uniforms.uPaperBright;
@@ -1094,32 +1094,36 @@ export function applyRgssSharpTextShader(
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <map_fragment>',
       `#ifdef USE_MAP
-        // Tight sub-pixel 4-tap RGSS at -0.52 LOD bias:
-        // crisp focus with silky anti-aliasing — neither blurry/jhapsha nor jagged/hijibiji!
+        // High-precision tight 4-tap RGSS at -0.68 LOD bias:
+        // keeps tiny 7-9pt footnotes/labels distinct in Mip 0/1 while preventing stair-stepping!
         vec2 pxDx = dFdx( vMapUv );
         vec2 pxDy = dFdy( vMapUv );
 
-        vec4 sA = texture2D( map, vMapUv + pxDx * 0.22 + pxDy * 0.09, -0.52 );
-        vec4 sB = texture2D( map, vMapUv - pxDx * 0.22 - pxDy * 0.09, -0.52 );
-        vec4 sC = texture2D( map, vMapUv - pxDx * 0.09 + pxDy * 0.22, -0.52 );
-        vec4 sD = texture2D( map, vMapUv + pxDx * 0.09 - pxDy * 0.22, -0.52 );
-        vec4 centerSample = texture2D( map, vMapUv, -0.56 );
+        vec4 sA = texture2D( map, vMapUv + pxDx * 0.18 + pxDy * 0.075, -0.68 );
+        vec4 sB = texture2D( map, vMapUv - pxDx * 0.18 - pxDy * 0.075, -0.68 );
+        vec4 sC = texture2D( map, vMapUv - pxDx * 0.075 + pxDy * 0.18, -0.68 );
+        vec4 sD = texture2D( map, vMapUv + pxDx * 0.075 - pxDy * 0.18, -0.68 );
+        vec4 centerSample = texture2D( map, vMapUv, -0.72 );
 
-        vec3 rgssCol = ( sA.rgb + sB.rgb + sC.rgb + sD.rgb ) * 0.185 + centerSample.rgb * 0.26;
+        vec3 rgssCol = ( sA.rgb + sB.rgb + sC.rgb + sD.rgb ) * 0.175 + centerSample.rgb * 0.30;
 
-        // Subtle, halo-free micro-clarity restoring crisp letter edges without stair-stepping
-        vec3 gentleDetail = clamp( centerSample.rgb - rgssCol, vec3( -0.09 ), vec3( 0.09 ) );
-        vec3 cleanCol = clamp( rgssCol + gentleDetail * ( uSharpen * 0.42 ), 0.0, 1.0 );
+        // Halo-free fine micro-clarity for tiny glyph separation
+        vec3 gentleDetail = clamp( centerSample.rgb - rgssCol, vec3( -0.10 ), vec3( 0.10 ) );
+        vec3 cleanCol = clamp( rgssCol + gentleDetail * ( uSharpen * 0.48 ), 0.0, 1.0 );
 
-        // Rich, well-inked letterpress black contrast on regular & thin text strokes
+        // Deep jet-black letterpress ink curve reaching anti-aliased tiny strokes (up to 0.87 luma)
+        // AND compensating for Bright Studio's brighter room illumination!
         float pageLuma = dot( cleanCol, vec3( 0.2126, 0.7152, 0.0722 ) );
-        float inkMask = 1.0 - smoothstep( 0.06, 0.80, pageLuma );
-        float paperMask = smoothstep( 0.72, 0.94, pageLuma );
-        float inkGamma = 1.0 + uInkDarken * 0.78;
-        cleanCol = mix( cleanCol, pow( max( cleanCol, vec3( 0.0001 ) ), vec3( inkGamma ) ), inkMask );
+        float inkMask = 1.0 - smoothstep( 0.05, 0.87, pageLuma );
+        float paperMask = smoothstep( 0.76, 0.94, pageLuma );
+        float inkGamma = 1.0 + uInkDarken * 0.92;
+        vec3 richInk = pow( max( cleanCol, vec3( 0.0001 ) ), vec3( inkGamma ) );
+        // Anchor very dark text pixels cleanly toward true black ink so Bright Studio never looks faded
+        richInk = max( richInk - vec3( 0.032 * inkMask * clamp( uInkDarken, 0.2, 1.2 ) ), vec3( 0.0 ) );
+        cleanCol = mix( cleanCol, richInk, inkMask );
 
-        // Highlight-safe paper tone lift so bright themes preserve subtle matte paper warmth
-        float softLift = clamp( uPaperBright * 0.46, 0.0, 0.11 );
+        // Highlight-safe paper tone lift preserving matte paper texture
+        float softLift = clamp( uPaperBright * 0.42, 0.0, 0.09 );
         vec3 liftedPaper = 1.0 - ( 1.0 - cleanCol ) * ( 1.0 - softLift );
         cleanCol = mix( cleanCol, clamp( liftedPaper, 0.0, 0.955 ), paperMask );
 

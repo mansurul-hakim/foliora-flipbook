@@ -452,9 +452,9 @@ export class AmbienceRig {
   private windowPageMesh: THREE.Mesh;
   private windowPageMat: THREE.ShaderMaterial;
 
-  private mode: LightingMode = 'room';
+  private mode: LightingMode = 'window';
   private roomLight = 0.72;
-  private theme: ShelfTheme = 'warm-wooden';
+  private theme: ShelfTheme = 'ivory-studio';
   private baseWindowSpotIntensity = 0.78;
   private disposables: Array<{ dispose: () => void }> = [];
 

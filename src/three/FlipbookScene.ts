@@ -1382,21 +1382,21 @@ export class FlipbookScene {
       this.pageH
     );
 
-    // Calibrated exposure per theme tier: Warm Wood (cozy dark), Ivory Studio (balanced medium), Bright Studio (crisp bright)
+    // Calibrated exposure per theme tier: Warm Wood (cozy dark), Ivory Studio (balanced medium), Bright Studio (bright paper with deep jet-black ink)
     const themeExposureBias = isBrightStudio
-      ? 0.08
+      ? 0.025
       : isIvoryStudio
-        ? 0.02
+        ? 0.015
         : -0.02;
     this.renderer.toneMappingExposure =
-      0.8 + this.roomLight * 0.36 + themeExposureBias;
+      0.8 + this.roomLight * 0.34 + themeExposureBias;
 
     const sharpenVal =
-      0.28 + this.roomLight * 0.44 + (isBrightStudio ? 0.1 : 0);
+      0.28 + this.roomLight * 0.4 + (isBrightStudio ? 0.14 : 0);
     const paperBrightVal =
-      Math.max(0, this.roomLight - 0.42) * 0.18 + (isBrightStudio ? 0.1 : 0);
+      Math.max(0, this.roomLight - 0.48) * 0.14 + (isBrightStudio ? 0.05 : 0);
     const inkDarkenVal =
-      0.24 + this.roomLight * 0.48 + (isBrightStudio ? 0.14 : 0);
+      0.32 + this.roomLight * 0.44 + (isBrightStudio ? 0.44 : 0.06);
 
     for (const u of this.sharpUniforms) {
       u.uSharpen.value = sharpenVal;
@@ -1427,9 +1427,9 @@ export class FlipbookScene {
         : 0;
     const targetW =
       this.layoutMode === 'single'
-        ? this.pageW * 1.035
-        : this.pageW * 2.04 + candleMarginW;
-    const targetH = this.pageH * 1.028 + candleMarginH;
+        ? this.pageW * 1.01
+        : this.pageW * 1.99 + candleMarginW;
+    const targetH = this.pageH * 1.005 + candleMarginH;
 
     const vFov = THREE.MathUtils.degToRad(this.camera.fov);
     const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect);
