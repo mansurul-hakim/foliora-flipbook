@@ -12,7 +12,7 @@ import {
   createPaperSurfaceTexture,
   createSoftContactShadowTexture,
   createWoodTexture,
-  loadCoverBlobTexture,
+  loadCoverBlobWithPalette,
   pickBookBindingPalette,
   SHELF_THEME_PALETTES,
 } from './textures';
@@ -105,6 +105,7 @@ export class BookshelfScene {
   private isTouchDragging = false;
   private lastTouchY = 0;
 
+  private baseLookY = -0.16;
   private scrollY = 0;
   private targetScrollY = 0;
   private maxScrollY = 0;
@@ -285,8 +286,13 @@ export class BookshelfScene {
       (outerCabinetWidth * 0.5) / Math.tan(hFovRad / 2) + 1.18;
     const distZ = clamp(distForWidth, 6.2, 12.8);
 
-    this.camera.position.set(0, -this.scrollY + 0.14, distZ);
-    this.camera.lookAt(0, -this.scrollY - 0.16, 0);
+    // Align the top edge of the viewport cleanly right above the wooden crown (topY 1.56 + 0.28 = 1.84)
+    // so neither mobile nor desktop ever shows a large empty gap above the bookcase!
+    const frontHalfH = Math.max(1.2, (distZ - 0.6) * Math.tan(vFovRad / 2));
+    this.baseLookY = 1.84 + 0.06 - frontHalfH;
+
+    this.camera.position.set(0, this.baseLookY - this.scrollY + 0.14, distZ);
+    this.camera.lookAt(0, this.baseLookY - this.scrollY, 0);
     this.camera.updateProjectionMatrix();
   }
 
@@ -427,10 +433,30 @@ export class BookshelfScene {
     const colSpacing = 1.9;
     const innerWidth = this.booksPerRow * colSpacing + 0.88;
     const frameThickness = 0.34;
-    const totalRows = Math.max(2, Math.ceil(this.books.length / this.booksPerRow));
+    const aspect = width / Math.max(height, 1);
+    const outerCabinetWidth = innerWidth + 1.56;
+    const vFovRad = THREE.MathUtils.degToRad(this.camera.fov);
+    const hFovRad = 2 * Math.atan(Math.tan(vFovRad / 2) * aspect);
+    const distZ = clamp(
+      (outerCabinetWidth * 0.5) / Math.tan(hFovRad / 2) + 1.18,
+      6.2,
+      12.8
+    );
+    const frontHalfH = Math.max(1.2, (distZ - 0.6) * Math.tan(vFovRad / 2));
+    this.baseLookY = 1.84 + 0.06 - frontHalfH;
+
+    // Guarantee enough wooden shelf rows to fill the entire viewport height (zero floating gap under the bottom shelf!)
+    const minRowsForViewport = Math.max(
+      2,
+      Math.ceil((frontHalfH * 2 - 0.28) / ROW_HEIGHT)
+    );
+    const totalRows = Math.max(
+      minRowsForViewport,
+      Math.ceil(this.books.length / this.booksPerRow)
+    );
 
     const topY = 1.56;
-    const totalCabinetHeight = totalRows * ROW_HEIGHT + 0.65;
+    const totalCabinetHeight = totalRows * ROW_HEIGHT + 0.16;
     const bottomY = topY - totalCabinetHeight;
 
     // Back recessed cabinet wall with warm depth
@@ -543,14 +569,14 @@ export class BookshelfScene {
       this.shelfGroup.add(trim);
     }
 
-    // Bottom architectural plinth
+    // Bottom architectural plinth flush under the lowest shelf plank
     const baseGeo = new THREE.BoxGeometry(
       innerWidth + frameThickness * 2 + 0.24,
-      0.3,
+      0.26,
       SHELF_DEPTH + 0.28
     );
     const basePlinth = new THREE.Mesh(baseGeo, this.woodMat);
-    basePlinth.position.set(0, bottomY - 0.06, 0.05);
+    basePlinth.position.set(0, bottomY - 0.03, 0.05);
     basePlinth.receiveShadow = true;
     this.shelfGroup.add(basePlinth);
 
@@ -585,22 +611,11 @@ export class BookshelfScene {
       this.booksGroup.add(entry.root);
     });
 
-    // Compute exact vertical scroll limit from real camera viewport height so desktop & mobile
-    // can both scroll cleanly past the full bottom row, its wooden shelf plank, and base plinth!
-    const aspect = width / Math.max(height, 1);
-    const outerCabinetWidth = innerWidth + 1.56;
-    const vFovRad = THREE.MathUtils.degToRad(this.camera.fov);
-    const hFovRad = 2 * Math.atan(Math.tan(vFovRad / 2) * aspect);
-    const distZ = clamp(
-      (outerCabinetWidth * 0.5) / Math.tan(hFovRad / 2) + 1.18,
-      6.2,
-      12.8
-    );
-    const visibleHalfH = distZ * Math.tan(vFovRad / 2);
-    const bottomVisibleAtTop = -0.16 - visibleHalfH;
-    const targetBottomRevealY = bottomY - 0.52;
+    // Stop vertical scroll cleanly flush with the bottom plinth edge (zero empty gap beneath the shelf!)
+    const bottomVisibleAtTop = this.baseLookY - frontHalfH;
+    const plinthBottomY = bottomY - 0.16;
 
-    this.maxScrollY = Math.max(0, bottomVisibleAtTop - targetBottomRevealY);
+    this.maxScrollY = Math.max(0, bottomVisibleAtTop - plinthBottomY);
     this.scrollY = clamp(this.scrollY, 0, this.maxScrollY);
     this.targetScrollY = clamp(this.targetScrollY, 0, this.maxScrollY);
     this.updateCameraFraming(width, height);
@@ -821,10 +836,10 @@ export class BookshelfScene {
     frontBoard.userData.bookId = book.id;
     frontCoverPivot.add(frontBoard);
 
-    // Load PDF Page 1 cover image onto front hardcover face
+    // Load front cover image and sync spine, board edges, back cover & headband to its exact color!
     if (book.coverBlob) {
-      void loadCoverBlobTexture(book.coverBlob, maxAnisotropy)
-        .then((coverTex) => {
+      void loadCoverBlobWithPalette(book.coverBlob, maxAnisotropy)
+        .then(({ texture: coverTex, bindingPalette }) => {
           if (this.isDisposed) {
             coverTex.dispose();
             return;
@@ -833,6 +848,26 @@ export class BookshelfScene {
           frontFaceMat.bumpScale = 0.005;
           frontFaceMat.needsUpdate = true;
           disposables.push(coverTex);
+
+          if (bindingPalette) {
+            bindingMat.color.set(bindingPalette.bg);
+            bindingMat.needsUpdate = true;
+
+            const matchedSpineTex = createBookSpineTexture(
+              book.title,
+              bindingPalette
+            );
+            matchedSpineTex.anisotropy = maxAnisotropy;
+            spineMat.map = matchedSpineTex;
+            spineMat.needsUpdate = true;
+            disposables.push(matchedSpineTex);
+
+            const matchedHeadbandTex = createHeadbandTexture(bindingPalette.bg);
+            headbandMat.map = matchedHeadbandTex;
+            headbandMat.needsUpdate = true;
+            disposables.push(matchedHeadbandTex);
+          }
+
           this.requestRender();
         })
         .catch(() => {
@@ -1020,8 +1055,8 @@ export class BookshelfScene {
     const scrollDiff = this.targetScrollY - this.scrollY;
     if (Math.abs(scrollDiff) > 0.002) {
       this.scrollY += scrollDiff * Math.min(1, dt * 11);
-      this.camera.position.y = -this.scrollY + 0.14;
-      this.camera.lookAt(0, -this.scrollY - 0.16, 0);
+      this.camera.position.y = this.baseLookY - this.scrollY + 0.14;
+      this.camera.lookAt(0, this.baseLookY - this.scrollY, 0);
       this.notifyScroll();
       needsMoreFrames = true;
     }
@@ -1060,7 +1095,7 @@ export class BookshelfScene {
       const entry = this.openingEntry;
       // Gentle forward arc off the wooden shelf, then glide smoothly straight toward reader center
       const centerTargetX = 0.34 * coverT;
-      const centerTargetY = -this.scrollY - 0.08;
+      const centerTargetY = this.baseLookY - this.scrollY - 0.04;
       const centerTargetZ = this.camera.position.z - 2.65 + zoomPushT * 0.42;
       const arcLiftZ = Math.sin(glideT * Math.PI) * 0.35;
 

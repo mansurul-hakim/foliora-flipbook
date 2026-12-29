@@ -13,9 +13,11 @@ import {
   createHeadbandTexture,
   createLinenClothBumpTexture,
   createPaperEdgeTexture,
+  createPaperMicroBumpTexture,
   createPaperSurfaceTexture,
   createSoftContactShadowTexture,
   createWoodTexture,
+  loadCoverBlobWithPalette,
   pickBookBindingPalette,
   type RgssSharpUniforms,
   SHELF_THEME_PALETTES,
@@ -44,28 +46,82 @@ const REST_SEG_X = 32;
 const REST_SEG_Y = 10;
 
 /**
- * Realistic lay-flat open-book curve: a soft authentic dip right at the center spine crease,
- * transitioning smoothly into a nearly flat readable page surface with minimal foreshortening.
+ * Balanced, realistic open-book arch: authentic deep tuck at the spine crease rising smoothly
+ * into a gentle 3D page fullness and tapering naturally toward the fanned outer fore-edge
+ * (neither overly domed nor artificially flat).
  */
 function organicPageArch(u: number): number {
   const s = clamp(u, 0, 1);
-  const spineRise = 1 - Math.exp(-s * 11.5);
-  const outerRelax = Math.pow(s, 3.2) * 0.018;
-  return spineRise * 0.056 - outerRelax + 0.012;
+  const spineRise = 1 - Math.exp(-s * 7.8);
+  const outerRelax = Math.pow(s, 2.3) * 0.036;
+  return spineRise * 0.114 - outerRelax + 0.012;
+}
+
+/**
+ * Creates a sculpted 3D cloth hardcover board with authentic rounded outer bookbinder corners
+ * and 4-segment beveled edges that catch realistic soft studio highlights (flush at the spine!).
+ */
+function createBeveledCoverBoardGeometry(
+  side: 'left' | 'right',
+  boardW: number,
+  boardH: number,
+  boardThick: number
+): THREE.ExtrudeGeometry {
+  const r = 0.085;
+  const hw = boardW / 2;
+  const hh = boardH / 2;
+  const shape = new THREE.Shape();
+
+  if (side === 'right') {
+    // Straight flush inner spine edge on left (-hw), rounded bookbinder corners on right (+hw)
+    shape.moveTo(-hw, -hh);
+    shape.lineTo(hw - r, -hh);
+    shape.quadraticCurveTo(hw, -hh, hw, -hh + r);
+    shape.lineTo(hw, hh - r);
+    shape.quadraticCurveTo(hw, hh, hw - r, hh);
+    shape.lineTo(-hw, hh);
+    shape.closePath();
+  } else {
+    // Straight flush inner spine edge on right (+hw), rounded bookbinder corners on left (-hw)
+    shape.moveTo(hw, -hh);
+    shape.lineTo(hw, hh);
+    shape.lineTo(-hw + r, hh);
+    shape.quadraticCurveTo(-hw, hh, -hw, hh - r);
+    shape.lineTo(-hw, -hh + r);
+    shape.quadraticCurveTo(-hw, -hh, -hw + r, -hh);
+    shape.closePath();
+  }
+
+  const bevel = 0.016;
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: Math.max(0.016, boardThick - bevel * 2),
+    bevelEnabled: true,
+    bevelThickness: bevel,
+    bevelSize: bevel,
+    bevelSegments: 4,
+    curveSegments: 8,
+  });
+
+  // Center along Z so mesh position.z matches board center cleanly
+  geo.translate(0, 0, -(Math.max(0.016, boardThick - bevel * 2) / 2));
+  geo.computeVertexNormals();
+  return geo;
 }
 
 /**
  * Builds a prominent sculpted, gently fanned 3D page-block geometry matching the exact
- * `organicPageArch(u)` profile of the resting pages, with crisp layered fore-edge fanning.
+ * `organicPageArch(u)` profile of the resting pages, with crisp layered fore-edge fanning
+ * resting cleanly flush on the flat hardcover board.
  */
 function createCurvedPageStackGeometry(
   side: 'left' | 'right',
   pageW: number,
   pageH: number,
-  stackDepth: number
+  stackDepth: number,
+  boardRestDepth: number
 ): THREE.ExtrudeGeometry {
-  const steps = 18;
-  const fanExtra = clamp(stackDepth * 0.68, 0.035, 0.19);
+  const steps = 22;
+  const fanExtra = clamp(stackDepth * 0.72, 0.032, 0.19);
   const sign = side === 'right' ? 1 : -1;
 
   const shape = new THREE.Shape();
@@ -74,33 +130,40 @@ function createCurvedPageStackGeometry(
   for (let i = 0; i <= steps; i++) {
     const u = i / steps;
     const x = sign * u * pageW;
-    const z = organicPageArch(u) - 0.012;
+    const z = organicPageArch(u) - 0.01;
     if (i === 0) shape.moveTo(x, z);
     else shape.lineTo(x, z);
   }
 
-  // Prominent fanned outer fore-edge sloping outward naturally across stacked leaves
+  // Organic curved fanned outer fore-edge sloping gracefully across stacked paper leaves
+  const topOuterX = sign * pageW;
+  const topOuterZ = organicPageArch(1) - 0.01;
   const outerBottomX = sign * (pageW + fanExtra);
-  const bottomZ = -stackDepth;
-  shape.lineTo(outerBottomX, bottomZ);
+  const bottomZ = -boardRestDepth;
+  shape.quadraticCurveTo(
+    (topOuterX + outerBottomX) * 0.5 + sign * fanExtra * 0.24,
+    (topOuterZ + bottomZ) * 0.52,
+    outerBottomX,
+    bottomZ
+  );
 
-  // Bottom resting flat on the hardcover board back to the spine valley
-  shape.lineTo(sign * 0.015, bottomZ);
+  // Bottom resting completely flush on the flat hardcover board back to the spine valley
+  shape.lineTo(sign * 0.008, bottomZ);
   shape.closePath();
 
   const extrude = new THREE.ExtrudeGeometry(shape, {
-    depth: pageH - 0.018,
+    depth: pageH - 0.014,
     bevelEnabled: false,
-    curveSegments: 1,
+    curveSegments: 8,
   });
 
-  extrude.translate(0, 0, -(pageH - 0.018) / 2);
+  extrude.translate(0, 0, -(pageH - 0.014) / 2);
   extrude.rotateX(Math.PI / 2);
 
-  // Align dense paper-sheet striations cleanly along the fanned edge & curved bottom
+  // Align dense paper-sheet striations cleanly along the fanned edge & curved top/bottom edges
   const uv = extrude.attributes.uv;
   for (let i = 0; i < uv.count; i++) {
-    uv.setXY(i, uv.getX(i) * 7.5, uv.getY(i) * 0.85);
+    uv.setXY(i, uv.getX(i) * 8.2, uv.getY(i) * 0.9);
   }
   uv.needsUpdate = true;
   extrude.computeVertexNormals();
@@ -109,9 +172,9 @@ function createCurvedPageStackGeometry(
 
 /**
  * Photorealistic Three.js 3D Flipbook Engine.
- * Features RoomEnvironment studio IBL, NeutralToneMapping, sculpted curved fanned page blocks,
- * woven cloth headbands/tailbands, cloth-bumped overhanging boards, paper-fiber bump maps,
- * 2K print-sharp PDF page textures, and tight full-viewport zoomed reading framing.
+ * Features RoomEnvironment studio IBL, NeutralToneMapping, sculpted beveled hardcover boards,
+ * curved fanned page blocks, tactile paper micro-bump, smooth RGSS PDF page rendering,
+ * and tight full-viewport zoomed reading framing.
  */
 export class FlipbookScene {
   private container: HTMLElement;
@@ -140,11 +203,13 @@ export class FlipbookScene {
   private maxStackDepth = 0.28;
 
   private linenBumpTex: THREE.CanvasTexture;
+  private paperMicroBumpTex: THREE.CanvasTexture;
   private paperEdgeTex: THREE.CanvasTexture;
   private blankPaperTex: THREE.CanvasTexture;
   private coverEndpaperTex: THREE.CanvasTexture;
   private contactShadowTex: THREE.CanvasTexture;
   private stackEdgeMat!: THREE.MeshStandardMaterial;
+  private initialRenderPromise: Promise<void> = Promise.resolve();
 
   private leftBoardMesh!: THREE.Mesh;
   private rightBoardMesh!: THREE.Mesh;
@@ -358,11 +423,12 @@ export class FlipbookScene {
       this.fillLight
     );
 
-    // PBR procedural textures (archival inside endpaper + personalized bookplate + cloth board bump)
+    // PBR procedural textures (archival inside endpaper + personalized bookplate + cloth board bump + tactile paper bump)
     const bindingPalette = pickBookBindingPalette(
       this.book.id + this.book.title
     );
     this.linenBumpTex = createLinenClothBumpTexture();
+    this.paperMicroBumpTex = createPaperMicroBumpTexture();
     this.paperEdgeTex = createPaperEdgeTexture(this.paperWarmth);
     this.blankPaperTex = createPaperSurfaceTexture();
     this.coverEndpaperTex = createPaperSurfaceTexture(
@@ -375,6 +441,7 @@ export class FlipbookScene {
     this.contactShadowTex = createSoftContactShadowTexture();
     this.disposables.push(
       this.linenBumpTex,
+      this.paperMicroBumpTex,
       this.paperEdgeTex,
       this.blankPaperTex,
       this.coverEndpaperTex,
@@ -394,7 +461,7 @@ export class FlipbookScene {
     this.setLightingMode(this.lightingMode);
     this.applyReadingComfort(this.paperWarmth, this.roomLight);
     this.syncLayoutVisuals();
-    void this.refreshVisibleTextures();
+    this.initialRenderPromise = this.refreshVisibleTextures();
 
     const dom = this.renderer.domElement;
     dom.addEventListener('pointerdown', this.handlePointerDown);
@@ -417,17 +484,21 @@ export class FlipbookScene {
     this.requestRender();
   }
 
+  public waitForInitialPages(): Promise<void> {
+    return this.initialRenderPromise;
+  }
+
   private buildBookGeometry(): void {
     const palette = pickBookBindingPalette(this.book.id + this.book.title);
 
-    // Cloth-bumped overhanging hardcover boards
+    // Cloth-bumped beveled hardcover boards with rich realistic specular rim sheen
     const boardMat = new THREE.MeshStandardMaterial({
       color: new THREE.Color(palette.bg),
       bumpMap: this.linenBumpTex,
-      bumpScale: 0.014,
-      roughness: 0.8,
-      metalness: 0.05,
-      envMapIntensity: 0.45,
+      bumpScale: 0.016,
+      roughness: 0.72,
+      metalness: 0.06,
+      envMapIntensity: 0.55,
     });
     this.stackEdgeMat = new THREE.MeshStandardMaterial({
       map: this.paperEdgeTex,
@@ -438,44 +509,73 @@ export class FlipbookScene {
     const headbandTex = createHeadbandTexture(palette.bg);
     const headbandMat = new THREE.MeshStandardMaterial({
       map: headbandTex,
-      roughness: 0.86,
+      roughness: 0.88,
       metalness: 0.0,
-      envMapIntensity: 0.3,
+      envMapIntensity: 0.25,
     });
     this.disposables.push(boardMat, this.stackEdgeMat, headbandTex, headbandMat);
+
+    // Automatically match open-book hardcover & headband color to the book's actual cover color!
+    if (this.book.coverBlob) {
+      void loadCoverBlobWithPalette(this.book.coverBlob, 4)
+        .then(({ texture: tempTex, bindingPalette }) => {
+          tempTex.dispose();
+          if (this.isDisposed || !bindingPalette) return;
+          boardMat.color.set(bindingPalette.bg);
+          boardMat.needsUpdate = true;
+          const matchedHeadbandTex = createHeadbandTexture(bindingPalette.bg);
+          headbandMat.map = matchedHeadbandTex;
+          headbandMat.needsUpdate = true;
+          this.disposables.push(matchedHeadbandTex);
+          this.requestRender();
+        })
+        .catch(() => {
+          // Keep deterministic palette fallback
+        });
+    }
 
     // Generous hardcover overhang accommodating prominent fanned outer page edges
     const boardPadW = 0.24;
     const boardPadH = 0.16;
-    const boardThick = 0.05;
+    const boardThick = 0.056;
+    const boardW = this.pageW + boardPadW;
+    const boardH = this.pageH + boardPadH;
 
     // Grounded soft studio contact shadow right beneath the open book boards
     const deskShadowGeo = new THREE.PlaneGeometry(
-      (this.pageW + boardPadW) * 2.26,
-      (this.pageH + boardPadH) * 1.2
+      boardW * 2.24,
+      boardH * 1.18
     );
     const deskShadowMat = new THREE.MeshBasicMaterial({
       map: this.contactShadowTex,
       transparent: true,
-      opacity: 0.5,
+      opacity: 0.54,
       depthWrite: false,
     });
     this.disposables.push(deskShadowGeo, deskShadowMat);
     this.deskShadowMesh = new THREE.Mesh(deskShadowGeo, deskShadowMat);
-    this.deskShadowMesh.position.set(0.08, -0.06, -this.maxStackDepth - 0.06);
+    this.deskShadowMesh.position.set(0.08, -0.06, -this.maxStackDepth - 0.068);
     this.bookGroup.add(this.deskShadowMesh);
 
-    // Overhanging Left & Right Cloth Hardcover Boards
-    const boardGeo = new THREE.BoxGeometry(
-      this.pageW + boardPadW,
-      this.pageH + boardPadH,
+    // Sculpted 3D Beveled Left & Right Hardcover Boards with Rounded Outer Bookbinder Corners
+    // Flush at x = 0 so there is ZERO ugly rectangular notch gap at the top/bottom spine!
+    const leftBoardGeo = createBeveledCoverBoardGeometry(
+      'left',
+      boardW,
+      boardH,
       boardThick
     );
-    this.disposables.push(boardGeo);
+    const rightBoardGeo = createBeveledCoverBoardGeometry(
+      'right',
+      boardW,
+      boardH,
+      boardThick
+    );
+    this.disposables.push(leftBoardGeo, rightBoardGeo);
 
-    this.leftBoardMesh = new THREE.Mesh(boardGeo, boardMat);
+    this.leftBoardMesh = new THREE.Mesh(leftBoardGeo, boardMat);
     this.leftBoardMesh.position.set(
-      -(this.pageW + boardPadW) / 2 - 0.02,
+      -boardW / 2,
       0,
       -this.maxStackDepth - boardThick / 2
     );
@@ -483,9 +583,9 @@ export class FlipbookScene {
     this.leftBoardMesh.receiveShadow = true;
     this.bookGroup.add(this.leftBoardMesh);
 
-    this.rightBoardMesh = new THREE.Mesh(boardGeo, boardMat);
+    this.rightBoardMesh = new THREE.Mesh(rightBoardGeo, boardMat);
     this.rightBoardMesh.position.set(
-      (this.pageW + boardPadW) / 2 + 0.02,
+      boardW / 2,
       0,
       -this.maxStackDepth - boardThick / 2
     );
@@ -493,12 +593,12 @@ export class FlipbookScene {
     this.rightBoardMesh.receiveShadow = true;
     this.bookGroup.add(this.rightBoardMesh);
 
-    // Sculpted rounded central spine bridge connecting both hardcover boards
+    // Continuous seamless rounded leather-cloth spine bridge spanning behind the spine hinge
     const spineGeo = new THREE.CylinderGeometry(
-      0.12,
-      0.12,
-      this.pageH + boardPadH,
-      18,
+      0.14,
+      0.14,
+      boardH + 0.015,
+      20,
       1,
       false,
       Math.PI / 2,
@@ -506,17 +606,17 @@ export class FlipbookScene {
     );
     this.disposables.push(spineGeo);
     this.spineMesh = new THREE.Mesh(spineGeo, boardMat);
-    this.spineMesh.scale.set(1.5, 1, 0.52);
-    this.spineMesh.position.set(0, 0, -this.maxStackDepth - 0.036);
+    this.spineMesh.scale.set(1.35, 1, 0.44);
+    this.spineMesh.position.set(0, 0, -this.maxStackDepth - 0.032);
     this.spineMesh.castShadow = true;
     this.bookGroup.add(this.spineMesh);
 
-    // Prominent Braided Striped Cloth Headband (top) & Tailband (bottom)
+    // Compact, cleanly tucked woven cloth headband (top) & tailband (bottom) strictly behind the spine fold
     const bandGeo = new THREE.CylinderGeometry(
-      0.135,
-      0.135,
-      0.056,
-      18,
+      0.048,
+      0.048,
+      0.036,
+      16,
       1,
       true,
       0,
@@ -526,35 +626,37 @@ export class FlipbookScene {
 
     this.bottomHeadbandMesh = new THREE.Mesh(bandGeo, headbandMat);
     this.bottomHeadbandMesh.rotation.z = Math.PI;
-    this.bottomHeadbandMesh.scale.set(1.42, 1, 0.72);
+    this.bottomHeadbandMesh.scale.set(1.18, 1, 0.65);
     this.bottomHeadbandMesh.position.set(
       0,
-      -(this.pageH / 2 + 0.008),
-      -this.maxStackDepth * 0.45
+      -(this.pageH / 2 - 0.012),
+      -this.maxStackDepth * 0.72
     );
     this.bookGroup.add(this.bottomHeadbandMesh);
 
     this.topHeadbandMesh = new THREE.Mesh(bandGeo, headbandMat);
     this.topHeadbandMesh.rotation.z = Math.PI;
-    this.topHeadbandMesh.scale.set(1.42, 1, 0.72);
+    this.topHeadbandMesh.scale.set(1.18, 1, 0.65);
     this.topHeadbandMesh.position.set(
       0,
-      this.pageH / 2 + 0.008,
-      -this.maxStackDepth * 0.45
+      this.pageH / 2 - 0.012,
+      -this.maxStackDepth * 0.72
     );
     this.bookGroup.add(this.topHeadbandMesh);
 
-    // Sculpted Curved Fanned Page Stacks
+    // Sculpted Curved Fanned Page Stacks resting flush on the flat hardcover boards
     const initLeftGeo = createCurvedPageStackGeometry(
       'left',
       this.pageW,
       this.pageH,
-      0.1
+      0.08,
+      this.maxStackDepth
     );
     const initRightGeo = createCurvedPageStackGeometry(
       'right',
       this.pageW,
       this.pageH,
+      this.maxStackDepth,
       this.maxStackDepth
     );
     this.leftStackMesh = new THREE.Mesh(initLeftGeo, this.stackEdgeMat);
@@ -567,14 +669,16 @@ export class FlipbookScene {
     this.rightStackMesh.receiveShadow = true;
     this.bookGroup.add(this.rightStackMesh);
 
-    // Ultra-crisp Resting Left & Right Open Pages (9-tap RGSS supersampling directly on Mip 0!)
+    // Smooth RGSS Resting Left & Right Open Pages with subtle tactile laid-paper micro-bump
     this.leftPageGeo = this.createCurvedRestingPageGeometry('left');
     this.baseLeftPositions = new Float32Array(
       this.leftPageGeo.attributes.position.array as ArrayLike<number>
     );
     this.leftPageMat = new THREE.MeshStandardMaterial({
       map: this.coverEndpaperTex,
-      roughness: 0.98,
+      bumpMap: this.paperMicroBumpTex,
+      bumpScale: 0.0046,
+      roughness: 0.96,
       metalness: 0.0,
       envMapIntensity: 0.14,
     });
@@ -590,7 +694,9 @@ export class FlipbookScene {
     );
     this.rightPageMat = new THREE.MeshStandardMaterial({
       map: this.blankPaperTex,
-      roughness: 0.98,
+      bumpMap: this.paperMicroBumpTex,
+      bumpScale: 0.0046,
+      roughness: 0.96,
       metalness: 0.0,
       envMapIntensity: 0.14,
     });
@@ -600,7 +706,7 @@ export class FlipbookScene {
     this.rightPageMesh.receiveShadow = true;
     this.bookGroup.add(this.rightPageMesh);
 
-    // Turning Sheet (double-face curved mesh with 4-tap RGSS shader & non-mirrored back UV)
+    // Turning Sheet (double-face curved mesh with smooth RGSS shader, tactile paper bump & non-mirrored back UV)
     this.turningFrontGeo = new THREE.PlaneGeometry(
       this.pageW,
       this.pageH,
@@ -622,7 +728,9 @@ export class FlipbookScene {
 
     this.turningFrontMat = new THREE.MeshStandardMaterial({
       map: this.blankPaperTex,
-      roughness: 0.96,
+      bumpMap: this.paperMicroBumpTex,
+      bumpScale: 0.0042,
+      roughness: 0.95,
       metalness: 0.0,
       envMapIntensity: 0.14,
       side: THREE.FrontSide,
@@ -631,7 +739,9 @@ export class FlipbookScene {
 
     this.turningBackMat = new THREE.MeshStandardMaterial({
       map: this.blankPaperTex,
-      roughness: 0.96,
+      bumpMap: this.paperMicroBumpTex,
+      bumpScale: 0.0042,
+      roughness: 0.95,
       metalness: 0.0,
       envMapIntensity: 0.14,
       side: THREE.BackSide,
@@ -811,13 +921,18 @@ export class FlipbookScene {
     return leftPage - 2;
   }
 
-  private updateCurvedStacks(leftDepth: number, rightDepth: number): void {
+  private updateCurvedStacks(
+    leftDepth: number,
+    rightDepth: number,
+    boardRestDepth: number
+  ): void {
     if (Math.abs(leftDepth - this.lastLeftDepth) > 0.015) {
       const nextGeo = createCurvedPageStackGeometry(
         'left',
         this.pageW,
         this.pageH,
-        leftDepth
+        leftDepth,
+        boardRestDepth
       );
       this.leftStackMesh.geometry.dispose();
       this.leftStackMesh.geometry = nextGeo;
@@ -829,7 +944,8 @@ export class FlipbookScene {
         'right',
         this.pageW,
         this.pageH,
-        rightDepth
+        rightDepth,
+        boardRestDepth
       );
       this.rightStackMesh.geometry.dispose();
       this.rightStackMesh.geometry = nextGeo;
@@ -840,6 +956,7 @@ export class FlipbookScene {
   private syncLayoutVisuals(): void {
     const progress =
       this.pageCount > 1 ? (this.currentPage - 1) / (this.pageCount - 1) : 0;
+    const boardRestDepth = this.maxStackDepth;
 
     if (this.layoutMode === 'single') {
       this.bookGroup.position.x = -this.pageW / 2;
@@ -851,15 +968,18 @@ export class FlipbookScene {
       this.deskShadowMesh.position.x = this.pageW / 2;
       this.deskShadowMesh.scale.x = 0.56;
 
-      const rightDepth = Math.max(0.04, (1 - progress * 0.6) * this.maxStackDepth);
-      this.updateCurvedStacks(0.03, rightDepth);
+      const rightDepth = Math.max(
+        0.04,
+        (1 - progress * 0.6) * this.maxStackDepth
+      );
+      this.updateCurvedStacks(0.03, rightDepth, boardRestDepth);
 
       this.rightStackMesh.visible = true;
       this.rightBoardMesh.visible = true;
-      this.rightBoardMesh.position.z = -rightDepth - 0.024;
+      this.rightBoardMesh.position.z = -boardRestDepth - 0.028;
       this.spineMesh.visible = true;
-      this.spineMesh.position.set(-0.04, 0, -rightDepth - 0.022);
-      this.deskShadowMesh.position.z = -rightDepth - 0.055;
+      this.spineMesh.position.set(-0.02, 0, -boardRestDepth - 0.032);
+      this.deskShadowMesh.position.z = -boardRestDepth - 0.068;
     } else {
       this.bookGroup.position.x = 0;
       this.leftBoardMesh.visible = true;
@@ -875,18 +995,19 @@ export class FlipbookScene {
 
       const leftDepth = Math.max(0.035, progress * this.maxStackDepth);
       const rightDepth = Math.max(0.035, (1 - progress) * this.maxStackDepth);
-      this.updateCurvedStacks(leftDepth, rightDepth);
+      this.updateCurvedStacks(leftDepth, rightDepth, boardRestDepth);
 
       this.leftStackMesh.visible = true;
       this.rightStackMesh.visible = true;
 
-      const maxD = Math.max(leftDepth, rightDepth);
-      this.leftBoardMesh.position.z = -leftDepth - 0.024;
-      this.rightBoardMesh.position.z = -rightDepth - 0.024;
-      this.spineMesh.position.z = -maxD - 0.022;
-      this.bottomHeadbandMesh.position.z = -maxD * 0.42;
-      this.topHeadbandMesh.position.z = -maxD * 0.42;
-      this.deskShadowMesh.position.z = -maxD - 0.055;
+      // Both hardcover boards always rest flat and level on the desk at the exact same Z
+      // so the top & bottom spine seam stays 100% aligned regardless of how many pages you turn!
+      this.leftBoardMesh.position.z = -boardRestDepth - 0.028;
+      this.rightBoardMesh.position.z = -boardRestDepth - 0.028;
+      this.spineMesh.position.z = -boardRestDepth - 0.032;
+      this.bottomHeadbandMesh.position.z = -boardRestDepth * 0.72;
+      this.topHeadbandMesh.position.z = -boardRestDepth * 0.72;
+      this.deskShadowMesh.position.z = -boardRestDepth - 0.068;
     }
     this.renderer.shadowMap.needsUpdate = true;
   }
@@ -894,6 +1015,7 @@ export class FlipbookScene {
   private async refreshVisibleTextures(): Promise<void> {
     const { leftPage, rightPage } = this.getSpreadPages(this.currentPage);
     const sideRight: PageSide = this.layoutMode === 'single' ? 'single' : 'right';
+    const pendingVisible: Promise<void>[] = [];
 
     if (this.layoutMode === 'spread') {
       if (leftPage !== null) {
@@ -902,15 +1024,17 @@ export class FlipbookScene {
           this.leftPageMat.map = peek;
           this.leftPageMat.needsUpdate = true;
         } else {
-          void this.session.getPageTexture(leftPage, 'left').then((tex) => {
-            if (this.isDisposed || !tex) return;
-            const latest = this.getSpreadPages(this.currentPage);
-            if (latest.leftPage === leftPage && !this.isFlipping) {
-              this.leftPageMat.map = tex;
-              this.leftPageMat.needsUpdate = true;
-              this.requestRender();
-            }
-          });
+          pendingVisible.push(
+            this.session.getPageTexture(leftPage, 'left').then((tex) => {
+              if (this.isDisposed || !tex) return;
+              const latest = this.getSpreadPages(this.currentPage);
+              if (latest.leftPage === leftPage && !this.isFlipping) {
+                this.leftPageMat.map = tex;
+                this.leftPageMat.needsUpdate = true;
+                this.requestRender();
+              }
+            })
+          );
         }
       } else {
         this.leftPageMat.map = this.coverEndpaperTex;
@@ -924,19 +1048,25 @@ export class FlipbookScene {
         this.rightPageMat.map = peek;
         this.rightPageMat.needsUpdate = true;
       } else {
-        void this.session.getPageTexture(rightPage, sideRight).then((tex) => {
-          if (this.isDisposed || !tex) return;
-          const latest = this.getSpreadPages(this.currentPage);
-          if (latest.rightPage === rightPage && !this.isFlipping) {
-            this.rightPageMat.map = tex;
-            this.rightPageMat.needsUpdate = true;
-            this.requestRender();
-          }
-        });
+        pendingVisible.push(
+          this.session.getPageTexture(rightPage, sideRight).then((tex) => {
+            if (this.isDisposed || !tex) return;
+            const latest = this.getSpreadPages(this.currentPage);
+            if (latest.rightPage === rightPage && !this.isFlipping) {
+              this.rightPageMat.map = tex;
+              this.rightPageMat.needsUpdate = true;
+              this.requestRender();
+            }
+          })
+        );
       }
     } else {
       this.rightPageMat.map = this.blankPaperTex;
       this.rightPageMat.needsUpdate = true;
+    }
+
+    if (pendingVisible.length > 0) {
+      await Promise.all(pendingVisible);
     }
 
     const prefetchList: Array<{ page: number; side: PageSide }> = [];

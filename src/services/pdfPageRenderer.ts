@@ -46,36 +46,38 @@ function getRealBookPaperCanvas(): HTMLCanvasElement {
 
   const rand = seededRand(20260427);
 
-  // 1. Fresh, luminous uncoated book-paper base (bright real paper feel, never dark or dingy)
-  ctx.fillStyle = '#fbf9f4';
+  // 1. Clean, warm natural uncoated book-paper base (bright real paper feel, zero dark spots!)
+  ctx.fillStyle = '#f8f5ee';
   ctx.fillRect(0, 0, w, h);
 
-  // 2. Whisper-soft organic cellulose density clouds (delicate real paper warmth without dark patches)
-  for (let i = 0; i < 64; i++) {
+  // 2. Whisper-soft organic cellulose tone variation (subtle warmth without blotches)
+  for (let i = 0; i < 42; i++) {
     const cx = rand() * w;
     const cy = rand() * h;
-    const r = 90 + rand() * 220;
-    const warm = rand() > 0.52;
-    const grad = ctx.createRadialGradient(cx, cy, 8, cx, cy, r);
+    const r = 130 + rand() * 240;
+    const warm = rand() > 0.5;
+    const grad = ctx.createRadialGradient(cx, cy, 12, cx, cy, r);
     grad.addColorStop(
       0,
-      warm ? 'rgba(206, 192, 168, 0.024)' : 'rgba(255, 255, 252, 0.05)'
+      warm ? 'rgba(216, 202, 178, 0.028)' : 'rgba(255, 254, 249, 0.045)'
     );
     grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = grad;
     ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
   }
 
-  // 3. Delicate 2x2-clustered matte paper tooth (clean tactile real-paper surface without darkening)
+  // 3. Clean fine horizontal laid-paper weave + uniform matte vellum paper tooth (ZERO dark speckles!)
   const img = ctx.getImageData(0, 0, w, h);
   const d = img.data;
   for (let y = 0; y < h; y += 2) {
+    // Gentle authentic laid book-paper horizontal rib
+    const laidRib = Math.sin((y / h) * Math.PI * 190) * 1.65;
     for (let x = 0; x < w; x += 2) {
-      const coarse = (rand() + rand() - 1.0) * 4.8;
+      const coarse = (rand() + rand() - 1.0) * 4.4 + laidRib;
       for (let dy = 0; dy < 2 && y + dy < h; dy++) {
         for (let dx = 0; dx < 2 && x + dx < w; dx++) {
           const idx = ((y + dy) * w + (x + dx)) * 4;
-          const fine = (rand() - 0.5) * 2.6;
+          const fine = (rand() - 0.5) * 2.2;
           const delta = coarse + fine;
           d[idx] = clamp(Math.round(d[idx] + delta), 0, 255);
           d[idx + 1] = clamp(Math.round(d[idx + 1] + delta * 0.98), 0, 255);
@@ -86,35 +88,22 @@ function getRealBookPaperCanvas(): HTMLCanvasElement {
   }
   ctx.putImageData(img, 0, 0);
 
-  // 4. Barely-there organic pale cellulose fibers & micro-specks (authentic pressed white book paper)
+  // 4. Barely-there pale cotton fibers (soft & bright, never dark dots or dirt specks!)
   ctx.lineCap = 'round';
-  for (let i = 0; i < 90; i++) {
+  for (let i = 0; i < 65; i++) {
     const x = rand() * w;
     const y = rand() * h;
-    const len = 3 + rand() * 7;
+    const len = 4 + rand() * 8;
     const ang = rand() * Math.PI * 2;
     ctx.strokeStyle =
-      rand() > 0.5
-        ? 'rgba(186, 172, 148, 0.058)'
-        : 'rgba(255, 254, 250, 0.14)';
-    ctx.lineWidth = 0.65 + rand() * 0.4;
+      rand() > 0.48
+        ? 'rgba(202, 188, 166, 0.048)'
+        : 'rgba(255, 254, 250, 0.16)';
+    ctx.lineWidth = 0.65 + rand() * 0.35;
     ctx.beginPath();
     ctx.moveTo(x, y);
     ctx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
     ctx.stroke();
-  }
-
-  for (let i = 0; i < 110; i++) {
-    const x = rand() * w;
-    const y = rand() * h;
-    const r = 0.45 + rand() * 0.7;
-    ctx.fillStyle =
-      rand() > 0.45
-        ? 'rgba(182, 168, 144, 0.07)'
-        : 'rgba(164, 150, 128, 0.075)';
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
   }
 
   // 5. Whisper-soft outer margin finish (keeps edges crisp & clean)
@@ -127,7 +116,7 @@ function getRealBookPaperCanvas(): HTMLCanvasElement {
     w * 0.9
   );
   edgeGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
-  edgeGrad.addColorStop(1, 'rgba(188, 172, 146, 0.036)');
+  edgeGrad.addColorStop(1, 'rgba(196, 180, 154, 0.038)');
   ctx.fillStyle = edgeGrad;
   ctx.fillRect(0, 0, w, h);
 
@@ -137,7 +126,7 @@ function getRealBookPaperCanvas(): HTMLCanvasElement {
 
 /**
  * Gently deepens anti-aliased PDF font strokes into clean letterpress black ink
- * without over-thickening thin stems or small Bengali/serif counters.
+ * without over-sharpening thin Bangla or regular serif stems.
  */
 function enhancePrintInkContrast(
   ctx: CanvasRenderingContext2D,
@@ -168,13 +157,13 @@ function enhancePrintInkContrast(
       if (maxC - minC > 28) continue;
 
       const norm = maxC / 255;
-      // Crisp letterpress print gamma preserves dark solid strokes on thin serif & Bengali hairlines
-      const darkened = Math.pow(norm, 1.48);
+      // Smooth letterpress gamma keeps regular & thin fonts crisp without jagged stair-stepping
+      const darkened = Math.pow(norm, 1.24);
       const scale = norm > 0.001 ? darkened / norm : 0;
 
-      data[i] = Math.max(6, Math.round(r * scale));
-      data[i + 1] = Math.max(5, Math.round(g * scale));
-      data[i + 2] = Math.max(4, Math.round(b * scale));
+      data[i] = Math.max(8, Math.round(r * scale));
+      data[i + 1] = Math.max(7, Math.round(g * scale));
+      data[i + 2] = Math.max(6, Math.round(b * scale));
     }
 
     ctx.putImageData(img, 0, 0);
@@ -385,9 +374,9 @@ export class PdfBookSession {
 
       const baseViewport = page.getViewport({ scale: 1 });
       const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-      const maxCap = window.innerWidth < 760 ? 1440 : 1760;
+      const maxCap = window.innerWidth < 760 ? 1560 : 1920;
       const effectiveWidth = Math.min(
-        this.targetWidth * Math.min(dpr, 1.15),
+        this.targetWidth * Math.min(dpr, 1.2),
         maxCap
       );
       const scale = clamp(

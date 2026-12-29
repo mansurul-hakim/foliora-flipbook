@@ -636,7 +636,7 @@ export function createPaperSurfaceTexture(
           `${pageCount} ${pageCount === 1 ? 'Page' : 'Pages'}`
         );
       }
-      colophonParts.push('Foliora Personal Library');
+      colophonParts.push('Foliora');
 
       ctx.fillStyle = 'rgba(72, 60, 48, 0.68)';
       ctx.font = '500 24px "Inter", "Noto Sans Bengali", sans-serif';
@@ -841,14 +841,98 @@ export function createFallbackCoverTexture(
   return tex;
 }
 
+export interface BookBindingPalette {
+  bg: string;
+  accent: string;
+  ink: string;
+}
+
+function rgbToHex(r: number, g: number, b: number): string {
+  const clampByte = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+  return (
+    '#' +
+    [clampByte(r), clampByte(g), clampByte(b)]
+      .map((v) => v.toString(16).padStart(2, '0'))
+      .join('')
+  );
+}
+
 /**
- * Loads a cover Blob into a crisp high-anisotropy Three.js Texture with an authentic
- * pressed vertical French-joint hinge groove along the spine edge.
+ * Samples the outer border pixels of a cover image so the 3D spine, back board,
+ * and hardcover edges match the front cover seamlessly (no mismatched two-tone covers!).
  */
-export function loadCoverBlobTexture(
+export function extractBindingPaletteFromCanvas(
+  canvas: HTMLCanvasElement
+): BookBindingPalette | null {
+  try {
+    const sampleW = 48;
+    const sampleH = 68;
+    const probe = document.createElement('canvas');
+    probe.width = sampleW;
+    probe.height = sampleH;
+    const pCtx = probe.getContext('2d', { willReadFrequently: true });
+    if (!pCtx) return null;
+    pCtx.drawImage(canvas, 0, 0, sampleW, sampleH);
+    const data = pCtx.getImageData(0, 0, sampleW, sampleH).data;
+
+    // Collect outer edge pixels (outermost 3px perimeter — where cover frames/borders sit)
+    const rs: number[] = [];
+    const gs: number[] = [];
+    const bs: number[] = [];
+
+    for (let y = 0; y < sampleH; y++) {
+      for (let x = 0; x < sampleW; x++) {
+        const isBorder =
+          x < 3 || x >= sampleW - 3 || y < 3 || y >= sampleH - 3;
+        if (!isBorder) continue;
+        const idx = (y * sampleW + x) * 4;
+        rs.push(data[idx]);
+        gs.push(data[idx + 1]);
+        bs.push(data[idx + 2]);
+      }
+    }
+
+    if (rs.length === 0) return null;
+    rs.sort((a, b) => a - b);
+    gs.sort((a, b) => a - b);
+    bs.sort((a, b) => a - b);
+    const mid = Math.floor(rs.length / 2);
+    let r = rs[mid];
+    let g = gs[mid];
+    let b = bs[mid];
+
+    // If a raw PDF cover has pure white margins, tint slightly to warm archival cream-linen so edges stay distinct
+    if (r > 236 && g > 236 && b > 236) {
+      r = 224;
+      g = 216;
+      b = 202;
+    }
+
+    const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    const isLight = luma > 152;
+    const bg = rgbToHex(r, g, b);
+    const ink = isLight ? '#231f1b' : '#efe3cc';
+    const accent = isLight ? '#5c4b3a' : '#d8bc8b';
+
+    probe.width = 0;
+    probe.height = 0;
+    return { bg, accent, ink };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Loads a cover Blob into a crisp high-anisotropy Three.js Texture AND extracts its
+ * dominant binding color palette so the spine, board edges, and back cover match seamlessly.
+ */
+export function loadCoverBlobWithPalette(
   blob: Blob,
   maxAnisotropy = 8
-): Promise<THREE.CanvasTexture> {
+): Promise<{
+  texture: THREE.CanvasTexture;
+  bindingPalette: BookBindingPalette | null;
+}> {
   return new Promise((resolve, reject) => {
     const objectUrl = URL.createObjectURL(blob);
     const img = new Image();
@@ -859,29 +943,32 @@ export function loadCoverBlobTexture(
       canvas.width = Math.max(1, img.naturalWidth);
       canvas.height = Math.max(1, img.naturalHeight);
       const ctx = canvas.getContext('2d');
+      let bindingPalette: BookBindingPalette | null = null;
       if (ctx) {
         ctx.drawImage(img, 0, 0);
+        // Sample dominant cover border color BEFORE painting the hinge groove shadow
+        bindingPalette = extractBindingPaletteFromCanvas(canvas);
 
         // Pressed French-joint bookbinding hinge groove along the left edge
-        const creaseW = Math.max(16, Math.round(canvas.width * 0.06));
+        const creaseW = Math.max(16, Math.round(canvas.width * 0.055));
         const crease = ctx.createLinearGradient(0, 0, creaseW, 0);
-        crease.addColorStop(0, 'rgba(0, 0, 0, 0.34)');
-        crease.addColorStop(0.32, 'rgba(255, 255, 255, 0.14)');
-        crease.addColorStop(0.55, 'rgba(0, 0, 0, 0.28)');
-        crease.addColorStop(0.76, 'rgba(255, 255, 255, 0.08)');
+        crease.addColorStop(0, 'rgba(0, 0, 0, 0.30)');
+        crease.addColorStop(0.32, 'rgba(255, 255, 255, 0.12)');
+        crease.addColorStop(0.55, 'rgba(0, 0, 0, 0.24)');
+        crease.addColorStop(0.76, 'rgba(255, 255, 255, 0.06)');
         crease.addColorStop(1, 'rgba(0, 0, 0, 0)');
         ctx.fillStyle = crease;
         ctx.fillRect(0, 0, creaseW, canvas.height);
       }
 
-      const tex = new THREE.CanvasTexture(canvas);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = maxAnisotropy;
-      tex.generateMipmaps = true;
-      tex.minFilter = THREE.LinearMipmapLinearFilter;
-      tex.magFilter = THREE.LinearFilter;
-      tex.needsUpdate = true;
-      resolve(tex);
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.anisotropy = maxAnisotropy;
+      texture.generateMipmaps = true;
+      texture.minFilter = THREE.LinearMipmapLinearFilter;
+      texture.magFilter = THREE.LinearFilter;
+      texture.needsUpdate = true;
+      resolve({ texture, bindingPalette });
     };
     img.onerror = (err) => {
       URL.revokeObjectURL(objectUrl);
@@ -889,6 +976,69 @@ export function loadCoverBlobTexture(
     };
     img.src = objectUrl;
   });
+}
+
+/**
+ * Loads a cover Blob into a crisp high-anisotropy Three.js Texture with an authentic
+ * pressed vertical French-joint hinge groove along the spine edge.
+ */
+export async function loadCoverBlobTexture(
+  blob: Blob,
+  maxAnisotropy = 8
+): Promise<THREE.CanvasTexture> {
+  const { texture } = await loadCoverBlobWithPalette(blob, maxAnisotropy);
+  return texture;
+}
+
+/**
+ * Generates a clean, spot-free tactile book-paper micro-bump texture (fine horizontal
+ * laid-paper grain + soft matte vellum tooth) so directional light in Room Light,
+ * Window Daylight, Home Lamp, and Candlelight gives real physical paper feel without dark spots.
+ */
+export function createPaperMicroBumpTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    const img = ctx.createImageData(size, size);
+    const d = img.data;
+    let seed = 48271;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+
+    for (let y = 0; y < size; y++) {
+      // Ultra-subtle natural horizontal laid book-paper rib modulation
+      const laidWave = Math.sin((y / size) * Math.PI * 36) * 5.5;
+      for (let x = 0; x < size; x++) {
+        const idx = (y * size + x) * 4;
+        // Soft isotropic matte vellum tooth (zero harsh speckles)
+        const grain =
+          (rand() + rand() - 1.0) * 14 +
+          Math.sin((x / size) * Math.PI * 10 + (y / size) * Math.PI * 6) * 3;
+        const v = Math.max(
+          92,
+          Math.min(164, Math.round(128 + laidWave + grain))
+        );
+        d[idx] = v;
+        d[idx + 1] = v;
+        d[idx + 2] = v;
+        d[idx + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3.2, 4.4);
+  tex.needsUpdate = true;
+  return tex;
 }
 
 /**
@@ -921,24 +1071,22 @@ export interface RgssSharpUniforms {
 }
 
 /**
- * 9-Tap Anisotropic Supersampling directly on pristine Mip 0 using screen-space derivatives
- * (dFdx / dFdy), paired with:
- * - Minification-aware ink-weight preservation so thin serif & Bengali strokes stay just as
- *   crisp, dark, and solid at normal 1x reading view as when zoomed in
- * - Live GPU Unsharp Mask driven by Room Light
- * - Highlight-safe paper luminosity lift that keeps real cotton-rag paper fibers visible
- *   even at maximum brightness in Bright Studio!
+ * Clean 4-Tap Rotated-Grid Supersampling (RGSS) shader for book pages:
+ * - Smoothly anti-aliases thin regular Bangla & English fonts at normal 1x reading distance
+ *   WITHOUT harsh unsharp ringing or jagged "hijibiji" stair-stepping
+ * - Preserves natural letterpress ink depth while keeping real paper tone & bump texture crisp
+ *   across Room Light, Window Daylight, Home Lamp, and Candlelight!
  */
 export function applyRgssSharpTextShader(
   material: THREE.MeshStandardMaterial
 ): RgssSharpUniforms {
   const uniforms: RgssSharpUniforms = {
-    uSharpen: { value: 0.34 },
-    uPaperBright: { value: 0.04 },
-    uInkDarken: { value: 0.32 },
+    uSharpen: { value: 0.25 },
+    uPaperBright: { value: 0.03 },
+    uInkDarken: { value: 0.22 },
   };
 
-  material.customProgramCacheKey = () => 'foliora_aniso_crisp_paper_v5';
+  material.customProgramCacheKey = () => 'foliora_rgss_smooth_paper_v6';
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uSharpen = uniforms.uSharpen;
     shader.uniforms.uPaperBright = uniforms.uPaperBright;
@@ -955,45 +1103,36 @@ export function applyRgssSharpTextShader(
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <map_fragment>',
       `#ifdef USE_MAP
-        // Hardware anisotropic trilinear mipmaps paired with minification-aware sub-pixel ink preservation:
-        // prevents thin serif & Bengali strokes from washing out into faint "chikon" gray at normal 1x distance!
+        // True 4-tap Rotated-Grid Supersampling (RGSS) average at balanced anisotropic LOD:
+        // produces silky-smooth thin & regular Bangla/English text with ZERO harsh ringing or "hijibiji" aliasing!
         vec2 pxDx = dFdx( vMapUv );
         vec2 pxDy = dFdy( vMapUv );
-        float texFootprint = max( length( pxDx ), length( pxDy ) ) * 1600.0;
-        float minifyFactor = smoothstep( 1.05, 2.55, texFootprint );
 
-        vec4 baseSample = texture2D( map, vMapUv, -0.76 );
-        vec4 sA = texture2D( map, vMapUv + pxDx * 0.26 + pxDy * 0.13, -0.62 );
-        vec4 sB = texture2D( map, vMapUv - pxDx * 0.26 - pxDy * 0.13, -0.62 );
-        vec4 sC = texture2D( map, vMapUv - pxDx * 0.13 + pxDy * 0.26, -0.62 );
-        vec4 sD = texture2D( map, vMapUv + pxDx * 0.13 - pxDy * 0.26, -0.62 );
+        vec4 sA = texture2D( map, vMapUv + pxDx * 0.34 + pxDy * 0.14, -0.32 );
+        vec4 sB = texture2D( map, vMapUv - pxDx * 0.34 - pxDy * 0.14, -0.32 );
+        vec4 sC = texture2D( map, vMapUv - pxDx * 0.14 + pxDy * 0.34, -0.32 );
+        vec4 sD = texture2D( map, vMapUv + pxDx * 0.14 - pxDy * 0.34, -0.32 );
+        vec4 centerSample = texture2D( map, vMapUv, -0.32 );
 
-        vec3 softAvg = ( sA.rgb + sB.rgb + sC.rgb + sD.rgb ) * 0.25;
-        vec3 minTap = min( baseSample.rgb, min( min( sA.rgb, sB.rgb ), min( sC.rgb, sD.rgb ) ) );
+        vec3 rgssCol = ( sA.rgb + sB.rgb + sC.rgb + sD.rgb ) * 0.22 + centerSample.rgb * 0.12;
 
-        // Edge-safe unsharp mask that crisps letter outlines without white halos
-        vec3 detail = clamp( baseSample.rgb - softAvg, vec3( -0.22 ), vec3( 0.22 ) );
-        vec3 sharpCol = clamp( baseSample.rgb + detail * ( uSharpen * 0.78 ), 0.0, 1.0 );
+        // Ultra-gentle, artifact-free micro-clarity (no haloing or jagged edges on thin glyphs)
+        vec3 gentleDetail = clamp( centerSample.rgb - rgssCol, vec3( -0.07 ), vec3( 0.07 ) );
+        vec3 cleanCol = clamp( rgssCol + gentleDetail * ( uSharpen * 0.32 ), 0.0, 1.0 );
 
-        // Sub-pixel stroke-weight restoration ONLY on minified ink edges (fades cleanly to 0 when zoomed in!)
-        float avgLuma = dot( softAvg, vec3( 0.2126, 0.7152, 0.0722 ) );
-        float minLuma = dot( minTap, vec3( 0.2126, 0.7152, 0.0722 ) );
-        float edgeContrast = clamp( ( avgLuma - minLuma ) * 2.4, 0.0, 1.0 );
-        sharpCol = mix( sharpCol, min( sharpCol, minTap ), minifyFactor * edgeContrast * 0.34 );
+        // Balanced natural ink richness for crisp legibility without bloating thin character counters
+        float pageLuma = dot( cleanCol, vec3( 0.2126, 0.7152, 0.0722 ) );
+        float inkMask = 1.0 - smoothstep( 0.08, 0.76, pageLuma );
+        float paperMask = smoothstep( 0.70, 0.94, pageLuma );
+        float inkGamma = 1.0 + uInkDarken * 0.52;
+        cleanCol = mix( cleanCol, pow( max( cleanCol, vec3( 0.0001 ) ), vec3( inkGamma ) ), inkMask );
 
-        // Rich letterpress ink depth covering minified light-gray anti-aliased strokes too
-        float pageLuma = dot( sharpCol, vec3( 0.2126, 0.7152, 0.0722 ) );
-        float inkMask = 1.0 - smoothstep( 0.05, 0.85, pageLuma );
-        float paperMask = smoothstep( 0.66, 0.92, pageLuma );
-        float inkGamma = 1.0 + uInkDarken * ( 0.92 + 0.56 * minifyFactor );
-        sharpCol = mix( sharpCol, pow( max( sharpCol, vec3( 0.0001 ) ), vec3( inkGamma ) ), inkMask );
+        // Highlight-safe paper tone lift so bright themes never wash out subtle paper grain
+        float softLift = clamp( uPaperBright * 0.48, 0.0, 0.11 );
+        vec3 liftedPaper = 1.0 - ( 1.0 - cleanCol ) * ( 1.0 - softLift );
+        cleanCol = mix( cleanCol, clamp( liftedPaper, 0.0, 0.955 ), paperMask );
 
-        // Highlight-safe paper luminosity lift that keeps real cotton-rag paper texture visible in all 3 themes
-        float softLift = clamp( uPaperBright * 0.68, 0.0, 0.16 );
-        vec3 liftedPaper = 1.0 - ( 1.0 - sharpCol ) * ( 1.0 - softLift );
-        sharpCol = mix( sharpCol, clamp( liftedPaper, 0.0, 0.96 ), paperMask );
-
-        diffuseColor *= vec4( sharpCol, baseSample.a );
+        diffuseColor *= vec4( cleanCol, centerSample.a );
       #endif`
     );
   };

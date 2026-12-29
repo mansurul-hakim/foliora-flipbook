@@ -374,7 +374,10 @@ export function FlipbookReader({
 
     async function mountReader() {
       try {
-        const blob = await googleDriveSync.ensureLocalPdfBlob(book);
+        const { getOrConsumePreloadedPdfBlob } = await import('../db/database');
+        const blob =
+          (await getOrConsumePreloadedPdfBlob(book.id)) ??
+          (await googleDriveSync.ensureLocalPdfBlob(book));
         if (cancelled) return;
         if (!blob) {
           setLoadError('PDF file was not found in local browser storage.');
@@ -386,7 +389,7 @@ export function FlipbookReader({
         const session = new PdfBookSession({
           maxCacheEntries: isMobile ? 6 : 8,
           maxAnisotropy: 16,
-          targetWidth: isMobile ? 1360 : 1680,
+          targetWidth: isMobile ? 1480 : 1820,
         });
         sessionRef.current = session;
         await session.load(blob);
@@ -415,7 +418,11 @@ export function FlipbookReader({
         scene.applyReadingComfort(initialPaperWarmth, initialRoomLight);
         sceneRef.current = scene;
         setPdfSession(session);
-        setIsLoading(false);
+        // Wait until the initial visible page(s) finish rendering so the curtain dissolves directly onto painted pages
+        await scene.waitForInitialPages();
+        if (!cancelled) {
+          setIsLoading(false);
+        }
       } catch (err) {
         console.error('Failed to open 3D flipbook reader:', err);
         if (!cancelled) {
@@ -633,8 +640,11 @@ export function FlipbookReader({
         className="reader-canvas-stage"
       />
 
-      {isLoading && (
-        <div className="reader-status-center">
+      {!loadError && (
+        <div
+          className={`reader-status-center reader-curtain ${!isLoading ? 'is-ready' : ''}`}
+          aria-hidden={!isLoading}
+        >
           <BookOpen size={26} />
           <span>Opening &ldquo;{book.title}&rdquo;…</span>
         </div>

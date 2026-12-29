@@ -47,9 +47,32 @@ export async function getBookById(id: string): Promise<BookRecord | undefined> {
   return db.books.get(id);
 }
 
+let preloadedPdf: { bookId: string; promise: Promise<Blob | undefined> } | null =
+  null;
+
 export async function getPdfBlob(bookId: string): Promise<Blob | undefined> {
   const record = await db.pdfBlobs.get(bookId);
   return record?.blob;
+}
+
+export function preloadPdfBlob(bookId: string): void {
+  if (preloadedPdf?.bookId === bookId) return;
+  preloadedPdf = {
+    bookId,
+    promise: getPdfBlob(bookId).catch(() => undefined),
+  };
+}
+
+export async function getOrConsumePreloadedPdfBlob(
+  bookId: string
+): Promise<Blob | undefined> {
+  if (preloadedPdf?.bookId === bookId) {
+    const p = preloadedPdf.promise;
+    preloadedPdf = null;
+    const blob = await p;
+    if (blob) return blob;
+  }
+  return getPdfBlob(bookId);
 }
 
 export async function saveBookWithPdf(

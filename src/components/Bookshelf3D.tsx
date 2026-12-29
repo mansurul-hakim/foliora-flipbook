@@ -7,6 +7,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { preloadPdfBlob } from '../db/database';
 import {
   BookshelfScene,
   type HoveredBookInfo,
@@ -59,7 +60,10 @@ export function Bookshelf3D({
     try {
       scene = new BookshelfScene(containerRef.current, theme, {
         onHoverChange: (info) => setHovered(info),
-        onBookOpeningStart: (book) => setOpeningBook(book),
+        onBookOpeningStart: (book) => {
+          preloadPdfBlob(book.id);
+          setOpeningBook(book);
+        },
         onBookOpenComplete: (book) => {
           setOpeningBook(null);
           callbacksRef.current.onBookOpened(book);
