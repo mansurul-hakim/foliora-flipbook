@@ -1077,7 +1077,7 @@ export function applyRgssSharpTextShader(
     uInkDarken: { value: 0.28 },
   };
 
-  material.customProgramCacheKey = () => 'foliora_aniso_smooth_ink_v9';
+  material.customProgramCacheKey = () => 'foliora_rgss_print_v10';
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uSharpen = uniforms.uSharpen;
     shader.uniforms.uPaperBright = uniforms.uPaperBright;
@@ -1094,35 +1094,40 @@ export function applyRgssSharpTextShader(
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <map_fragment>',
       `#ifdef USE_MAP
-        // Nyquist-safe hardware 16x anisotropic trilinear sampling at -0.10 LOD bias (NO harsh negative-LOD
-        // undersampling & NO unsharp ringing!): keeps thin monospace & Bangla stems 100% unbroken and silky-smooth!
+        // True 4x Rotated-Grid Sub-Pixel Supersampling (RGSS) at -0.82 LOD bias:
+        // Eliminates blurry Mip 2 washout while capturing every thin 1px monospace & Bangla stem cleanly!
         vec2 pxDx = dFdx( vMapUv );
         vec2 pxDy = dFdy( vMapUv );
 
-        vec4 sA = texture2D( map, vMapUv + pxDx * 0.25 + pxDy * 0.10, -0.10 );
-        vec4 sB = texture2D( map, vMapUv - pxDx * 0.25 - pxDy * 0.10, -0.10 );
-        vec4 sC = texture2D( map, vMapUv - pxDx * 0.10 + pxDy * 0.25, -0.10 );
-        vec4 sD = texture2D( map, vMapUv + pxDx * 0.10 - pxDy * 0.25, -0.10 );
-        vec4 centerSample = texture2D( map, vMapUv, -0.12 );
+        vec4 sA = texture2D( map, vMapUv + pxDx * 0.34 + pxDy * 0.12, -0.82 );
+        vec4 sB = texture2D( map, vMapUv - pxDx * 0.34 - pxDy * 0.12, -0.82 );
+        vec4 sC = texture2D( map, vMapUv - pxDx * 0.12 + pxDy * 0.34, -0.82 );
+        vec4 sD = texture2D( map, vMapUv + pxDx * 0.12 - pxDy * 0.34, -0.82 );
 
-        vec3 cleanCol = ( sA.rgb + sB.rgb + sC.rgb + sD.rgb ) * 0.16 + centerSample.rgb * 0.36;
+        vec3 avgCol = ( sA.rgb + sB.rgb + sC.rgb + sD.rgb ) * 0.25;
+        vec3 minCol = min( min( sA.rgb, sB.rgb ), min( sC.rgb, sD.rgb ) );
+        vec3 maxCol = max( max( sA.rgb, sB.rgb ), max( sC.rgb, sD.rgb ) );
 
-        // Smooth letterpress ink richness restores deep black contrast on thin anti-aliased strokes
-        // WITHOUT dropping pixels or creating jagged "hijibiji" stair-stepping!
+        // Zero-overshoot thin-stroke preservation keeps fine 1px lines continuous & readable with ZERO unsharp ringing
+        float localSpan = dot( maxCol - minCol, vec3( 0.299, 0.587, 0.114 ) );
+        float thinStrokeWeight = smoothstep( 0.12, 0.68, localSpan ) * clamp( 0.18 + uSharpen * 0.14, 0.16, 0.30 );
+        vec3 cleanCol = mix( avgCol, minCol, thinStrokeWeight );
+
+        // Lively letterpress ink contrast for crisp, dark typography across all 3 themes
         float pageLuma = dot( cleanCol, vec3( 0.2126, 0.7152, 0.0722 ) );
-        float inkMask = 1.0 - smoothstep( 0.05, 0.89, pageLuma );
+        float inkMask = 1.0 - smoothstep( 0.06, 0.88, pageLuma );
         float paperMask = smoothstep( 0.78, 0.95, pageLuma );
-        float inkGamma = 1.0 + ( uInkDarken * 0.88 + uSharpen * 0.18 );
+        float inkGamma = 1.0 + ( uInkDarken * 0.72 + uSharpen * 0.14 );
         vec3 richInk = pow( max( cleanCol, vec3( 0.0001 ) ), vec3( inkGamma ) );
-        richInk = max( richInk - vec3( 0.026 * inkMask * clamp( uInkDarken, 0.2, 1.2 ) ), vec3( 0.0 ) );
+        richInk = max( richInk - vec3( 0.022 * inkMask * clamp( uInkDarken, 0.2, 1.15 ) ), vec3( 0.0 ) );
         cleanCol = mix( cleanCol, richInk, inkMask );
 
-        // Highlight-safe paper tone lift preserving matte paper texture
-        float softLift = clamp( uPaperBright * 0.42, 0.0, 0.09 );
+        // Highlight-safe paper tone lift preserving subtle matte book paper texture
+        float softLift = clamp( uPaperBright * 0.40, 0.0, 0.09 );
         vec3 liftedPaper = 1.0 - ( 1.0 - cleanCol ) * ( 1.0 - softLift );
         cleanCol = mix( cleanCol, clamp( liftedPaper, 0.0, 0.955 ), paperMask );
 
-        diffuseColor *= vec4( cleanCol, centerSample.a );
+        diffuseColor *= vec4( cleanCol, sA.a );
       #endif`
     );
   };

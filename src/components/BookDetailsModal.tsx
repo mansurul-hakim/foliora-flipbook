@@ -13,7 +13,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { getPdfBlob, updateBookMeta } from '../db/database';
 import { renderPdfPageToCanvas } from '../services/pdfScanner';
-import type { BookRecord, TocItem } from '../types/book';
+import type { BookRecord, ReadingDirection, TocItem } from '../types/book';
 import { clamp, formatFileSize, generateId } from '../utils/format';
 
 interface BookDetailsModalProps {
@@ -44,6 +44,9 @@ export function BookDetailsModal({
   const [isEditing, setIsEditing] = useState(false);
   const [draftTitle, setDraftTitle] = useState(book.title);
   const [draftAuthor, setDraftAuthor] = useState(book.author);
+  const [draftDirection, setDraftDirection] = useState<ReadingDirection>(
+    book.readingDirection ?? 'ltr'
+  );
   const [draftToc, setDraftToc] = useState<TocItem[]>(book.toc);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -138,6 +141,7 @@ export function BookDetailsModal({
     const updated = await updateBookMeta(book.id, {
       title: draftTitle.trim() || book.title,
       author: draftAuthor.trim(),
+      readingDirection: draftDirection,
       toc: cleanedToc,
       tocSource: cleanedToc.length > 0 ? 'manual' : 'none',
     });
@@ -186,6 +190,7 @@ export function BookDetailsModal({
                 onClick={() => {
                   setDraftTitle(book.title);
                   setDraftAuthor(book.author);
+                  setDraftDirection(book.readingDirection ?? 'ltr');
                   setDraftToc(book.toc);
                   setIsEditing(true);
                 }}
@@ -247,6 +252,35 @@ export function BookDetailsModal({
                       value={draftAuthor}
                       onChange={(e) => setDraftAuthor(e.target.value)}
                     />
+                  </div>
+                  <div className="field-group">
+                    <span className="field-label">Page Flip Direction</span>
+                    <div
+                      className="direction-toggle-grid"
+                      role="group"
+                      aria-label="Page flip direction"
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={draftDirection === 'ltr'}
+                        className={`direction-option-btn ${draftDirection === 'ltr' ? 'active' : ''}`}
+                        onClick={() => setDraftDirection('ltr')}
+                      >
+                        <span className="direction-option-head">
+                          <span>← Left</span>
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={draftDirection === 'rtl'}
+                        className={`direction-option-btn ${draftDirection === 'rtl' ? 'active' : ''}`}
+                        onClick={() => setDraftDirection('rtl')}
+                      >
+                        <span className="direction-option-head">
+                          <span>Right →</span>
+                        </span>
+                      </button>
+                    </div>
                   </div>
 
                   <div className="toc-section">

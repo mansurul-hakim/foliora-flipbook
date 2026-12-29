@@ -137,6 +137,10 @@ export class BookshelfScene {
 
     const width = Math.max(container.clientWidth, 320);
     const height = Math.max(container.clientHeight, 360);
+    const isMobileDevice =
+      width < 760 ||
+      (typeof navigator !== 'undefined' &&
+        /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent));
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -144,10 +148,15 @@ export class BookshelfScene {
       powerPreference: 'default',
     });
     this.renderer.setClearColor(0x000000, 0);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    this.renderer.setPixelRatio(
+      Math.min(window.devicePixelRatio || 1, isMobileDevice ? 1.35 : 1.5)
+    );
     this.renderer.setSize(width, height);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = isMobileDevice
+      ? THREE.PCFShadowMap
+      : THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.toneMappingExposure = 0.94;
     this.renderer.domElement.style.display = 'block';
@@ -186,8 +195,9 @@ export class BookshelfScene {
     );
     this.keyLight.position.set(-4.2, 6.2, 7.2);
     this.keyLight.castShadow = true;
-    this.keyLight.shadow.mapSize.set(1024, 1024);
-    this.keyLight.shadow.radius = 3;
+    const shelfShadowSize = isMobileDevice ? 512 : 1024;
+    this.keyLight.shadow.mapSize.set(shelfShadowSize, shelfShadowSize);
+    this.keyLight.shadow.radius = isMobileDevice ? 2 : 3;
     this.keyLight.shadow.camera.near = 1;
     this.keyLight.shadow.camera.far = 26;
     this.keyLight.shadow.camera.left = -8.5;
@@ -343,6 +353,7 @@ export class BookshelfScene {
     oldWood.dispose();
     oldBack.dispose();
 
+    this.renderer.shadowMap.needsUpdate = true;
     this.requestRender();
   }
 
@@ -390,6 +401,7 @@ export class BookshelfScene {
     this.openingActive = false;
     this.openingCompleted = false;
     this.openingProgress = 0;
+    this.renderer.shadowMap.needsUpdate = true;
     this.requestRender();
   }
 
@@ -584,7 +596,7 @@ export class BookshelfScene {
     // Place sculpted 3D hardcover books on their wooden shelves
     const maxAnisotropy = Math.min(
       this.renderer.capabilities.getMaxAnisotropy(),
-      16
+      width < 760 ? 4 : 16
     );
 
     this.books.forEach((book, index) => {
@@ -620,6 +632,7 @@ export class BookshelfScene {
     this.scrollY = clamp(this.scrollY, 0, this.maxScrollY);
     this.targetScrollY = clamp(this.targetScrollY, 0, this.maxScrollY);
     this.updateCameraFraming(width, height);
+    this.renderer.shadowMap.needsUpdate = true;
     this.notifyScroll();
   }
 

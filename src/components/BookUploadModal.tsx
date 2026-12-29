@@ -1,5 +1,7 @@
 import {
   AlertCircle,
+  ArrowLeft,
+  ArrowRight,
   BookMarked,
   Check,
   FileImage,
@@ -18,6 +20,7 @@ import { generateModernCoverBlob } from '../services/coverGenerator';
 import { renderPdfPageAsCover, scanPdfFile } from '../services/pdfScanner';
 import type {
   BookRecord,
+  ReadingDirection,
   ScannedPdfResult,
   ScanProgress,
   TocItem,
@@ -52,6 +55,8 @@ export function BookUploadModal({
   // Editable review state
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
+  const [readingDirection, setReadingDirection] =
+    useState<ReadingDirection>('ltr');
   const [toc, setToc] = useState<TocItem[]>([]);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -80,6 +85,7 @@ export function BookUploadModal({
     setScanned(null);
     setCoverMode('modern');
     setCoverPageNum(1);
+    setReadingDirection('ltr');
     setActiveCoverBlob(null);
     setProgress({
       stage: 'loading',
@@ -260,6 +266,7 @@ export function BookUploadModal({
             : scanned.tocSource === 'none'
               ? 'manual'
               : scanned.tocSource,
+        readingDirection,
         lastPage: 1,
         createdAt: now,
         updatedAt: now,
@@ -503,6 +510,46 @@ export function BookUploadModal({
                       onChange={(e) => setAuthor(e.target.value)}
                       placeholder="e.g. Humayun Ahmed"
                     />
+                  </div>
+
+                  <div className="field-group">
+                    <span className="field-label">Page Flip Direction</span>
+                    <div
+                      className="direction-toggle-grid"
+                      role="group"
+                      aria-label="Page flip direction"
+                    >
+                      <button
+                        id="btn-dir-ltr"
+                        type="button"
+                        aria-pressed={readingDirection === 'ltr'}
+                        className={`direction-option-btn ${readingDirection === 'ltr' ? 'active' : ''}`}
+                        onClick={() => setReadingDirection('ltr')}
+                      >
+                        <span className="direction-option-head">
+                          <ArrowLeft size={13} />
+                          <span>Left (Default)</span>
+                        </span>
+                        <span className="direction-option-sub">
+                          English, Bangla
+                        </span>
+                      </button>
+                      <button
+                        id="btn-dir-rtl"
+                        type="button"
+                        aria-pressed={readingDirection === 'rtl'}
+                        className={`direction-option-btn ${readingDirection === 'rtl' ? 'active' : ''}`}
+                        onClick={() => setReadingDirection('rtl')}
+                      >
+                        <span className="direction-option-head">
+                          <span>Right</span>
+                          <ArrowRight size={13} />
+                        </span>
+                        <span className="direction-option-sub">
+                          Arabic, Quran Majeed
+                        </span>
+                      </button>
+                    </div>
                   </div>
 
                   <div className="brand-meta">

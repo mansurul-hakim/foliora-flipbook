@@ -6,6 +6,8 @@ export type SyncStatus = 'local' | 'synced' | 'pending' | 'cloud-only';
 
 export type TocSource = 'outline' | 'heuristic' | 'manual' | 'none';
 
+export type ReadingDirection = 'ltr' | 'rtl';
+
 export interface TocItem {
   id: string;
   title: string;
@@ -24,6 +26,7 @@ export interface BookRecord {
   coverAspectRatio: number; // width / height, e.g. ~0.707 for A4
   toc: TocItem[];
   tocSource: TocSource;
+  readingDirection?: ReadingDirection; // 'ltr' (default: flip left) or 'rtl' (Quran/Arabic: flip right)
   lastPage: number;
   createdAt: number;
   updatedAt: number;

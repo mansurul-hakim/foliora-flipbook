@@ -5,7 +5,12 @@ import {
   PdfBookSession,
   type PageSide,
 } from '../services/pdfPageRenderer';
-import type { BookRecord, LightingMode, ShelfTheme } from '../types/book';
+import type {
+  BookRecord,
+  LightingMode,
+  ReadingDirection,
+  ShelfTheme,
+} from '../types/book';
 import { clamp } from '../utils/format';
 import { AmbienceRig } from './ambienceRig';
 import {
@@ -31,6 +36,7 @@ export interface FlipbookStateSnapshot {
   rightPage: number | null;
   pageCount: number;
   layoutMode: ReaderLayoutMode;
+  readingDirection: ReadingDirection;
   zoom: number;
   isFlipping: boolean;
 }
@@ -39,11 +45,6 @@ export interface FlipbookSceneCallbacks {
   onStateChange?: (snapshot: FlipbookStateSnapshot) => void;
   onUserActivity?: () => void;
 }
-
-const SHEET_SEG_X = 36;
-const SHEET_SEG_Y = 12;
-const REST_SEG_X = 32;
-const REST_SEG_Y = 10;
 
 /**
  * Balanced, realistic open-book arch: authentic deep tuck at the spine crease rising smoothly
@@ -247,11 +248,19 @@ export class FlipbookScene {
   private pageCount: number;
   private currentPage: number;
   private layoutMode: ReaderLayoutMode;
+  private readingDirection: ReadingDirection;
   private autoLayout = true;
   private lightingMode: LightingMode = 'window';
   private paperWarmth = 0.08;
   private roomLight = 0.72;
   private sharpUniforms: RgssSharpUniforms[] = [];
+
+  // Adaptive mobile GPU/CPU performance settings
+  private isMobileDevice: boolean;
+  private sheetSegX: number;
+  private sheetSegY: number;
+  private restSegX: number;
+  private restSegY: number;
 
   // Camera zoom & pan
   private zoom = 1;
@@ -268,8 +277,11 @@ export class FlipbookScene {
   private isPanning = false;
   private flipDirection: 'next' | 'prev' = 'next';
   private turnProgress = 0;
+  private turnStartProgress = 0;
   private turnTarget = 0;
-  private turnVelocity = 0;
+  private turnAnimElapsed = 0;
+  private turnAnimDuration = 0.62;
+  private turnMotionSign: 1 | -1 = 1;
   private cornerBias = 0;
   private pendingTargetPage: number | null = null;
 
@@ -315,10 +327,19 @@ export class FlipbookScene {
     this.callbacks = callbacks;
     this.pageCount = Math.max(1, session.pageCount || book.pageCount);
     this.currentPage = clamp(initialPage, 1, this.pageCount);
+    this.readingDirection = book.readingDirection ?? 'ltr';
 
     const width = Math.max(container.clientWidth, 320);
     const height = Math.max(container.clientHeight, 360);
     this.layoutMode = width < 760 ? 'single' : 'spread';
+    this.isMobileDevice =
+      width < 760 ||
+      (typeof navigator !== 'undefined' &&
+        /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent));
+    this.sheetSegX = this.isMobileDevice ? 22 : 34;
+    this.sheetSegY = this.isMobileDevice ? 6 : 12;
+    this.restSegX = this.isMobileDevice ? 20 : 32;
+    this.restSegY = this.isMobileDevice ? 6 : 10;
 
     const aspect = clamp(
       session.pageAspectRatio || book.coverAspectRatio || 0.72,
@@ -341,10 +362,14 @@ export class FlipbookScene {
       alpha: false,
       powerPreference: 'default',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+    this.renderer.setPixelRatio(
+      Math.min(window.devicePixelRatio || 1, this.isMobileDevice ? 1.5 : 1.75)
+    );
     this.renderer.setSize(width, height);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = this.isMobileDevice
+      ? THREE.PCFShadowMap
+      : THREE.PCFSoftShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.toneMappingExposure = 1.04;
@@ -369,15 +394,16 @@ export class FlipbookScene {
 
     this.camera = new THREE.PerspectiveCamera(29, width / height, 0.1, 40);
 
-    // Soft studio shadows (1024px on-demand shadow map + smooth contact shadow plane)
+    // Soft studio shadows (adaptive 512px mobile / 1024px desktop on-demand shadow map)
     this.ambientLight = new THREE.HemisphereLight(0xfff8ee, 0x261810, 0.88);
     this.scene.add(this.ambientLight);
 
     this.keyLight = new THREE.DirectionalLight(0xfff5e4, 1.5);
     this.keyLight.position.set(-3.2, 3.6, 6.4);
     this.keyLight.castShadow = true;
-    this.keyLight.shadow.mapSize.set(1024, 1024);
-    this.keyLight.shadow.radius = 3;
+    const shadowSize = this.isMobileDevice ? 512 : 1024;
+    this.keyLight.shadow.mapSize.set(shadowSize, shadowSize);
+    this.keyLight.shadow.radius = this.isMobileDevice ? 2 : 3;
     this.keyLight.shadow.camera.near = 1;
     this.keyLight.shadow.camera.far = 18;
     this.keyLight.shadow.camera.left = -4.5;
@@ -709,14 +735,14 @@ export class FlipbookScene {
     this.turningFrontGeo = new THREE.PlaneGeometry(
       this.pageW,
       this.pageH,
-      SHEET_SEG_X,
-      SHEET_SEG_Y
+      this.sheetSegX,
+      this.sheetSegY
     );
     this.turningBackGeo = new THREE.PlaneGeometry(
       this.pageW,
       this.pageH,
-      SHEET_SEG_X,
-      SHEET_SEG_Y
+      this.sheetSegX,
+      this.sheetSegY
     );
 
     const backUv = this.turningBackGeo.attributes.uv;
@@ -788,14 +814,26 @@ export class FlipbookScene {
     this.bookGroup.add(this.turnShadowMesh);
   }
 
+  private get isRtl(): boolean {
+    return this.readingDirection === 'rtl';
+  }
+
+  private isPhysicalRightToLeft(direction: 'next' | 'prev'): boolean {
+    return this.isRtl ? direction === 'prev' : direction === 'next';
+  }
+
+  private getSinglePageSide(): PageSide {
+    return this.isRtl ? 'single-rtl' : 'single';
+  }
+
   private createCurvedRestingPageGeometry(
     side: 'left' | 'right'
   ): THREE.PlaneGeometry {
     const geo = new THREE.PlaneGeometry(
       this.pageW,
       this.pageH,
-      REST_SEG_X,
-      REST_SEG_Y
+      this.restSegX,
+      this.restSegY
     );
     const pos = geo.attributes.position;
 
@@ -818,51 +856,48 @@ export class FlipbookScene {
     const clampedT = clamp(t, 0, 1);
     const curlStrength = Math.sin(clampedT * Math.PI);
     const pivotAngle = clampedT * Math.PI;
+    const motionSign = this.turnMotionSign;
 
-    // Physical air-cushion settling wave right as the leaf approaches the opposite page stack
+    // Symmetric aerodynamic air-cushion wave as the sheet approaches whichever side it is landing on
     const landingProximity =
-      this.flipDirection === 'next'
+      motionSign > 0
         ? clamp((clampedT - 0.62) / 0.38, 0, 1)
         : clamp((0.38 - clampedT) / 0.38, 0, 1);
-    // Peaks smoothly as paper glides down onto trapped air, then kisses seamlessly to 0 at rest
     const airCushionWave =
       Math.sin(landingProximity * Math.PI) * (1 - landingProximity * 0.25);
 
     const frontPos = this.turningFrontGeo.attributes.position;
     const backPos = this.turningBackGeo.attributes.position;
-    const cols = SHEET_SEG_X + 1;
-    const rows = SHEET_SEG_Y + 1;
+    const cols = this.sheetSegX + 1;
+    const rows = this.sheetSegY + 1;
 
     for (let row = 0; row < rows; row++) {
-      const vNorm = row / SHEET_SEG_Y;
+      const vNorm = row / this.sheetSegY;
       const y = (0.5 - vNorm) * this.pageH;
-      const cornerSkew = cornerBias * (vNorm - 0.5) * 0.28 * curlStrength;
-      // Outer top/bottom corners settle last with a gentle ribbon-like breath
+      const cornerSkew =
+        motionSign * cornerBias * (vNorm - 0.5) * 0.24 * curlStrength;
       const edgeRipple = Math.sin(vNorm * Math.PI) * 0.65 + 0.35;
 
       for (let col = 0; col < cols; col++) {
-        const u = col / SHEET_SEG_X;
+        const u = col / this.sheetSegX;
         const idx = row * cols + col;
 
-        // Progressive paper flexibility: spine settles first, outer edge trails gracefully on air cushion
-        const landingLag =
-          (this.flipDirection === 'next' ? 1 : -1) *
-          Math.pow(u, 1.55) *
-          0.22 *
-          airCushionWave;
-        const flexLag = Math.pow(u, 1.35) * 0.42 * curlStrength + landingLag;
+        // Symmetric paper flexibility: outer edge ALWAYS trails naturally behind the motion direction!
+        const flexLag =
+          motionSign *
+          (Math.pow(u, 1.35) * 0.36 * curlStrength +
+            Math.pow(u, 1.55) * 0.2 * airCushionWave);
         const angle = clamp(pivotAngle - flexLag - cornerSkew, 0, Math.PI);
         const radius = u * this.pageW;
 
         const x = Math.cos(angle) * radius;
-        // Soft trapped-air lift right beneath the descending paper sheet before it kisses the page stack
         const cushionLift =
           Math.sin(Math.pow(u, 0.78) * Math.PI) *
           airCushionWave *
           edgeRipple *
-          0.095;
+          0.088;
         const liftArch =
-          Math.sin(angle) * radius * 0.84 +
+          Math.sin(angle) * radius * 0.82 +
           organicPageArch(u) * (1 - curlStrength * 0.58) +
           cushionLift +
           0.012;
@@ -891,33 +926,41 @@ export class FlipbookScene {
   } {
     const safe = clamp(page, 1, this.pageCount);
     if (this.layoutMode === 'single') {
-      return { leftPage: null, rightPage: safe };
+      return this.isRtl
+        ? { leftPage: safe, rightPage: null }
+        : { leftPage: null, rightPage: safe };
     }
     if (safe === 1) {
-      return { leftPage: null, rightPage: 1 };
+      return this.isRtl
+        ? { leftPage: 1, rightPage: null }
+        : { leftPage: null, rightPage: 1 };
     }
-    const leftPage = safe % 2 === 0 ? safe : safe - 1;
-    const rightPage = leftPage + 1 <= this.pageCount ? leftPage + 1 : null;
-    return { leftPage, rightPage };
+    const evenPage = safe % 2 === 0 ? safe : safe - 1;
+    const oddPage = evenPage + 1 <= this.pageCount ? evenPage + 1 : null;
+    return this.isRtl
+      ? { leftPage: oddPage, rightPage: evenPage }
+      : { leftPage: evenPage, rightPage: oddPage };
   }
 
   private getNextTargetPage(): number | null {
     if (this.layoutMode === 'single') {
       return this.currentPage < this.pageCount ? this.currentPage + 1 : null;
     }
-    const { rightPage } = this.getSpreadPages(this.currentPage);
-    if (rightPage === null || rightPage >= this.pageCount) return null;
-    return rightPage + 1;
+    const { leftPage, rightPage } = this.getSpreadPages(this.currentPage);
+    const leadingPage = this.isRtl ? leftPage : rightPage;
+    if (leadingPage === null || leadingPage >= this.pageCount) return null;
+    return leadingPage + 1;
   }
 
   private getPrevTargetPage(): number | null {
     if (this.layoutMode === 'single') {
       return this.currentPage > 1 ? this.currentPage - 1 : null;
     }
-    const { leftPage } = this.getSpreadPages(this.currentPage);
-    if (leftPage === null) return null;
-    if (leftPage <= 2) return 1;
-    return leftPage - 2;
+    const { leftPage, rightPage } = this.getSpreadPages(this.currentPage);
+    const trailingPage = this.isRtl ? rightPage : leftPage;
+    if (trailingPage === null) return null;
+    if (trailingPage <= 2) return 1;
+    return trailingPage - 2;
   }
 
   private updateCurvedStacks(
@@ -958,27 +1001,45 @@ export class FlipbookScene {
     const boardRestDepth = this.maxStackDepth;
 
     if (this.layoutMode === 'single') {
-      this.bookGroup.position.x = -this.pageW / 2;
-      this.leftBoardMesh.visible = false;
-      this.leftStackMesh.visible = false;
-      this.leftPageMesh.visible = false;
       this.topHeadbandMesh.visible = false;
       this.bottomHeadbandMesh.visible = false;
-      this.deskShadowMesh.position.x = this.pageW / 2;
       this.deskShadowMesh.scale.x = 0.56;
+      this.deskShadowMesh.position.z = -boardRestDepth - 0.068;
 
-      const rightDepth = Math.max(
+      const activeDepth = Math.max(
         0.04,
         (1 - progress * 0.6) * this.maxStackDepth
       );
-      this.updateCurvedStacks(0.03, rightDepth, boardRestDepth);
 
-      this.rightStackMesh.visible = true;
-      this.rightBoardMesh.visible = true;
-      this.rightBoardMesh.position.z = -boardRestDepth - 0.028;
-      this.spineMesh.visible = true;
-      this.spineMesh.position.set(-0.02, 0, -boardRestDepth - 0.032);
-      this.deskShadowMesh.position.z = -boardRestDepth - 0.068;
+      if (this.isRtl) {
+        this.bookGroup.position.x = this.pageW / 2;
+        this.leftBoardMesh.visible = true;
+        this.leftStackMesh.visible = true;
+        this.leftPageMesh.visible = true;
+        this.rightBoardMesh.visible = false;
+        this.rightStackMesh.visible = false;
+        this.rightPageMesh.visible = false;
+        this.deskShadowMesh.position.x = -this.pageW / 2;
+
+        this.updateCurvedStacks(activeDepth, 0.03, boardRestDepth);
+        this.leftBoardMesh.position.z = -boardRestDepth - 0.028;
+        this.spineMesh.visible = true;
+        this.spineMesh.position.set(0.02, 0, -boardRestDepth - 0.032);
+      } else {
+        this.bookGroup.position.x = -this.pageW / 2;
+        this.leftBoardMesh.visible = false;
+        this.leftStackMesh.visible = false;
+        this.leftPageMesh.visible = false;
+        this.rightBoardMesh.visible = true;
+        this.rightStackMesh.visible = true;
+        this.rightPageMesh.visible = true;
+        this.deskShadowMesh.position.x = this.pageW / 2;
+
+        this.updateCurvedStacks(0.03, activeDepth, boardRestDepth);
+        this.rightBoardMesh.position.z = -boardRestDepth - 0.028;
+        this.spineMesh.visible = true;
+        this.spineMesh.position.set(-0.02, 0, -boardRestDepth - 0.032);
+      }
     } else {
       this.bookGroup.position.x = 0;
       this.leftBoardMesh.visible = true;
@@ -992,15 +1053,18 @@ export class FlipbookScene {
       this.deskShadowMesh.position.x = 0.06;
       this.deskShadowMesh.scale.x = 1;
 
-      const leftDepth = Math.max(0.035, progress * this.maxStackDepth);
-      const rightDepth = Math.max(0.035, (1 - progress) * this.maxStackDepth);
+      const leftDepth = this.isRtl
+        ? Math.max(0.035, (1 - progress) * this.maxStackDepth)
+        : Math.max(0.035, progress * this.maxStackDepth);
+      const rightDepth = this.isRtl
+        ? Math.max(0.035, progress * this.maxStackDepth)
+        : Math.max(0.035, (1 - progress) * this.maxStackDepth);
       this.updateCurvedStacks(leftDepth, rightDepth, boardRestDepth);
 
       this.leftStackMesh.visible = true;
       this.rightStackMesh.visible = true;
 
       // Both hardcover boards always rest flat and level on the desk at the exact same Z
-      // so the top & bottom spine seam stays 100% aligned regardless of how many pages you turn!
       this.leftBoardMesh.position.z = -boardRestDepth - 0.028;
       this.rightBoardMesh.position.z = -boardRestDepth - 0.028;
       this.spineMesh.position.z = -boardRestDepth - 0.032;
@@ -1013,10 +1077,38 @@ export class FlipbookScene {
 
   private async refreshVisibleTextures(): Promise<void> {
     const { leftPage, rightPage } = this.getSpreadPages(this.currentPage);
-    const sideRight: PageSide = this.layoutMode === 'single' ? 'single' : 'right';
+    const singleSide = this.getSinglePageSide();
     const pendingVisible: Promise<void>[] = [];
 
-    if (this.layoutMode === 'spread') {
+    if (this.layoutMode === 'single') {
+      const activePage = this.isRtl ? leftPage : rightPage;
+      const targetMat = this.isRtl ? this.leftPageMat : this.rightPageMat;
+      if (activePage !== null) {
+        const peek = this.session.peekTexture(activePage, singleSide);
+        if (peek) {
+          targetMat.map = peek;
+          targetMat.needsUpdate = true;
+        } else {
+          pendingVisible.push(
+            this.session.getPageTexture(activePage, singleSide).then((tex) => {
+              if (this.isDisposed || !tex) return;
+              const latest = this.getSpreadPages(this.currentPage);
+              const latestActive = this.isRtl
+                ? latest.leftPage
+                : latest.rightPage;
+              if (latestActive === activePage && !this.isFlipping) {
+                targetMat.map = tex;
+                targetMat.needsUpdate = true;
+                this.requestRender();
+              }
+            })
+          );
+        }
+      } else {
+        targetMat.map = this.blankPaperTex;
+        targetMat.needsUpdate = true;
+      }
+    } else {
       if (leftPage !== null) {
         const peek = this.session.peekTexture(leftPage, 'left');
         if (peek) {
@@ -1036,32 +1128,36 @@ export class FlipbookScene {
           );
         }
       } else {
-        this.leftPageMat.map = this.coverEndpaperTex;
+        this.leftPageMat.map = this.isRtl
+          ? this.blankPaperTex
+          : this.coverEndpaperTex;
         this.leftPageMat.needsUpdate = true;
       }
-    }
 
-    if (rightPage !== null) {
-      const peek = this.session.peekTexture(rightPage, sideRight);
-      if (peek) {
-        this.rightPageMat.map = peek;
-        this.rightPageMat.needsUpdate = true;
+      if (rightPage !== null) {
+        const peek = this.session.peekTexture(rightPage, 'right');
+        if (peek) {
+          this.rightPageMat.map = peek;
+          this.rightPageMat.needsUpdate = true;
+        } else {
+          pendingVisible.push(
+            this.session.getPageTexture(rightPage, 'right').then((tex) => {
+              if (this.isDisposed || !tex) return;
+              const latest = this.getSpreadPages(this.currentPage);
+              if (latest.rightPage === rightPage && !this.isFlipping) {
+                this.rightPageMat.map = tex;
+                this.rightPageMat.needsUpdate = true;
+                this.requestRender();
+              }
+            })
+          );
+        }
       } else {
-        pendingVisible.push(
-          this.session.getPageTexture(rightPage, sideRight).then((tex) => {
-            if (this.isDisposed || !tex) return;
-            const latest = this.getSpreadPages(this.currentPage);
-            if (latest.rightPage === rightPage && !this.isFlipping) {
-              this.rightPageMat.map = tex;
-              this.rightPageMat.needsUpdate = true;
-              this.requestRender();
-            }
-          })
-        );
+        this.rightPageMat.map = this.isRtl
+          ? this.coverEndpaperTex
+          : this.blankPaperTex;
+        this.rightPageMat.needsUpdate = true;
       }
-    } else {
-      this.rightPageMat.map = this.blankPaperTex;
-      this.rightPageMat.needsUpdate = true;
     }
 
     if (pendingVisible.length > 0) {
@@ -1071,9 +1167,21 @@ export class FlipbookScene {
     const prefetchList: Array<{ page: number; side: PageSide }> = [];
     if (this.layoutMode === 'single') {
       prefetchList.push(
-        { page: this.currentPage + 1, side: 'single' },
-        { page: this.currentPage + 2, side: 'single' },
-        { page: this.currentPage - 1, side: 'single' }
+        { page: this.currentPage + 1, side: singleSide },
+        { page: this.currentPage - 1, side: singleSide }
+      );
+      if (!this.isMobileDevice) {
+        prefetchList.push({ page: this.currentPage + 2, side: singleSide });
+      }
+    } else if (this.isRtl) {
+      const base = leftPage ?? rightPage ?? 1;
+      prefetchList.push(
+        { page: base + 1, side: 'right' },
+        { page: base + 2, side: 'left' },
+        { page: base + 3, side: 'right' },
+        { page: base + 4, side: 'left' },
+        { page: Math.max(1, base - 2), side: 'right' },
+        { page: Math.max(1, base - 1), side: 'left' }
       );
     } else {
       const base = rightPage ?? leftPage ?? 1;
@@ -1090,6 +1198,16 @@ export class FlipbookScene {
     this.requestRender();
   }
 
+  private startTurnAnimation(target: number): void {
+    this.turnStartProgress = this.turnProgress;
+    this.turnTarget = target;
+    const dist = Math.abs(target - this.turnProgress);
+    this.turnMotionSign = target >= this.turnProgress ? 1 : -1;
+    this.turnAnimElapsed = 0;
+    // Symmetric duration so both Right->Left and Left->Right flips glide with identical natural weight
+    this.turnAnimDuration = clamp(dist * 0.64, 0.22, 0.66);
+  }
+
   private beginTurnVisuals(
     direction: 'next' | 'prev',
     targetPage: number,
@@ -1101,48 +1219,96 @@ export class FlipbookScene {
     this.flipDirection = direction;
     this.pendingTargetPage = targetPage;
     this.turnProgress = clamp(initialProgress, 0, 1);
+    this.turnStartProgress = this.turnProgress;
     this.cornerBias = clamp(cornerBias, -1, 1);
+
+    const physicalRightToLeft = this.isPhysicalRightToLeft(direction);
+    this.turnMotionSign = physicalRightToLeft ? 1 : -1;
 
     const cur = this.getSpreadPages(this.currentPage);
     const next = this.getSpreadPages(targetPage);
 
     if (this.layoutMode === 'single') {
-      const outgoing = direction === 'next' ? cur.rightPage : next.rightPage;
-      const underneath = direction === 'next' ? next.rightPage : cur.rightPage;
+      const singleSide = this.getSinglePageSide();
+      if (this.isRtl) {
+        const outgoing = direction === 'next' ? cur.leftPage : next.leftPage;
+        const underneath = direction === 'next' ? next.leftPage : cur.leftPage;
 
-      this.turningFrontMat.map =
-        (outgoing ? this.session.peekTexture(outgoing, 'single') : null) ??
-        this.rightPageMat.map ??
-        this.blankPaperTex;
-      this.turningFrontMat.needsUpdate = true;
-      this.turningBackMat.map = this.blankPaperTex;
-      this.turningBackMat.needsUpdate = true;
+        this.turningBackMat.map =
+          (outgoing ? this.session.peekTexture(outgoing, singleSide) : null) ??
+          this.leftPageMat.map ??
+          this.blankPaperTex;
+        this.turningBackMat.needsUpdate = true;
+        this.turningFrontMat.map = this.blankPaperTex;
+        this.turningFrontMat.needsUpdate = true;
 
-      if (underneath) {
-        const peekUnder = this.session.peekTexture(underneath, 'single');
-        if (peekUnder) {
-          this.rightPageMat.map = peekUnder;
-          this.rightPageMat.needsUpdate = true;
-        } else {
-          void this.session.getPageTexture(underneath, 'single').then((tex) => {
+        if (underneath) {
+          const peekUnder = this.session.peekTexture(underneath, singleSide);
+          if (peekUnder) {
+            this.leftPageMat.map = peekUnder;
+            this.leftPageMat.needsUpdate = true;
+          } else {
+            void this.session
+              .getPageTexture(underneath, singleSide)
+              .then((tex) => {
+                if (!this.isDisposed && tex) {
+                  this.leftPageMat.map = tex;
+                  this.leftPageMat.needsUpdate = true;
+                  this.requestRender();
+                }
+              });
+          }
+        }
+        if (outgoing && !this.session.peekTexture(outgoing, singleSide)) {
+          void this.session.getPageTexture(outgoing, singleSide).then((tex) => {
             if (!this.isDisposed && tex) {
-              this.rightPageMat.map = tex;
-              this.rightPageMat.needsUpdate = true;
+              this.turningBackMat.map = tex;
+              this.turningBackMat.needsUpdate = true;
+              this.requestRender();
+            }
+          });
+        }
+      } else {
+        const outgoing = direction === 'next' ? cur.rightPage : next.rightPage;
+        const underneath = direction === 'next' ? next.rightPage : cur.rightPage;
+
+        this.turningFrontMat.map =
+          (outgoing ? this.session.peekTexture(outgoing, singleSide) : null) ??
+          this.rightPageMat.map ??
+          this.blankPaperTex;
+        this.turningFrontMat.needsUpdate = true;
+        this.turningBackMat.map = this.blankPaperTex;
+        this.turningBackMat.needsUpdate = true;
+
+        if (underneath) {
+          const peekUnder = this.session.peekTexture(underneath, singleSide);
+          if (peekUnder) {
+            this.rightPageMat.map = peekUnder;
+            this.rightPageMat.needsUpdate = true;
+          } else {
+            void this.session
+              .getPageTexture(underneath, singleSide)
+              .then((tex) => {
+                if (!this.isDisposed && tex) {
+                  this.rightPageMat.map = tex;
+                  this.rightPageMat.needsUpdate = true;
+                  this.requestRender();
+                }
+              });
+          }
+        }
+        if (outgoing && !this.session.peekTexture(outgoing, singleSide)) {
+          void this.session.getPageTexture(outgoing, singleSide).then((tex) => {
+            if (!this.isDisposed && tex) {
+              this.turningFrontMat.map = tex;
+              this.turningFrontMat.needsUpdate = true;
               this.requestRender();
             }
           });
         }
       }
-      if (outgoing && !this.session.peekTexture(outgoing, 'single')) {
-        void this.session.getPageTexture(outgoing, 'single').then((tex) => {
-          if (!this.isDisposed && tex) {
-            this.turningFrontMat.map = tex;
-            this.turningFrontMat.needsUpdate = true;
-            this.requestRender();
-          }
-        });
-      }
-    } else if (direction === 'next') {
+    } else if (physicalRightToLeft) {
+      // Physical Right -> Left flip (t: 0 -> 1): LTR Next OR RTL Prev
       const frontTex = cur.rightPage
         ? this.session.peekTexture(cur.rightPage, 'right')
         : null;
@@ -1162,7 +1328,9 @@ export class FlipbookScene {
 
       this.rightPageMat.map =
         next.rightPage === null
-          ? this.blankPaperTex
+          ? this.isRtl
+            ? this.coverEndpaperTex
+            : this.blankPaperTex
           : underRightTex ?? this.blankPaperTex;
       this.rightPageMat.needsUpdate = true;
 
@@ -1185,6 +1353,7 @@ export class FlipbookScene {
         });
       }
     } else {
+      // Physical Left -> Right flip (t: 1 -> 0): LTR Prev OR RTL Next
       const backTex = cur.leftPage
         ? this.session.peekTexture(cur.leftPage, 'left')
         : null;
@@ -1204,7 +1373,9 @@ export class FlipbookScene {
 
       this.leftPageMat.map =
         next.leftPage === null
-          ? this.coverEndpaperTex
+          ? this.isRtl
+            ? this.blankPaperTex
+            : this.coverEndpaperTex
           : underLeftTex ?? this.blankPaperTex;
       this.leftPageMat.needsUpdate = true;
 
@@ -1240,9 +1411,10 @@ export class FlipbookScene {
     if (target === null) return false;
 
     ambientAudio.playPageFlip();
-    this.beginTurnVisuals('next', target, 0, cornerBias);
-    this.turnTarget = 1;
-    this.turnVelocity = 0;
+    const startP = this.isRtl ? 1 : 0;
+    const endP = this.isRtl ? 0 : 1;
+    this.beginTurnVisuals('next', target, startP, cornerBias);
+    this.startTurnAnimation(endP);
     return true;
   }
 
@@ -1252,9 +1424,10 @@ export class FlipbookScene {
     if (target === null) return false;
 
     ambientAudio.playPageFlip();
-    this.beginTurnVisuals('prev', target, 1, cornerBias);
-    this.turnTarget = 0;
-    this.turnVelocity = 0;
+    const startP = this.isRtl ? 0 : 1;
+    const endP = this.isRtl ? 1 : 0;
+    this.beginTurnVisuals('prev', target, startP, cornerBias);
+    this.startTurnAnimation(endP);
     return true;
   }
 
@@ -1288,9 +1461,24 @@ export class FlipbookScene {
 
     ambientAudio.playPageFlip();
     const dir: 'next' | 'prev' = safeTarget > this.currentPage ? 'next' : 'prev';
-    this.beginTurnVisuals(dir, safeTarget, dir === 'next' ? 0 : 1, 0.2);
-    this.turnTarget = dir === 'next' ? 1 : 0;
-    this.turnVelocity = 0;
+    const physicalRightToLeft = this.isPhysicalRightToLeft(dir);
+    this.beginTurnVisuals(dir, safeTarget, physicalRightToLeft ? 0 : 1, 0.2);
+    this.startTurnAnimation(physicalRightToLeft ? 1 : 0);
+  }
+
+  public setReadingDirection(direction: ReadingDirection): void {
+    if (this.readingDirection === direction) return;
+    this.readingDirection = direction;
+    this.isFlipping = false;
+    this.isDraggingTurn = false;
+    this.turningGroup.visible = false;
+    this.turnShadowMesh.visible = false;
+    this.pendingTargetPage = null;
+    this.clearHoverCurl();
+    this.syncLayoutVisuals();
+    void this.refreshVisibleTextures();
+    this.emitState();
+    this.requestRender();
   }
 
   public setLayoutMode(mode: ReaderLayoutMode): void {
@@ -1479,7 +1667,7 @@ export class FlipbookScene {
     clientX: number,
     clientY: number,
     edgeFraction = 0.2
-  ): { edge: 'none' | 'next' | 'prev'; pageY: number } {
+  ): { edge: 'none' | 'next' | 'prev'; side: 'none' | 'left' | 'right'; pageY: number } {
     const dom = this.renderer.domElement;
     const rect = dom.getBoundingClientRect();
     const nx = ((clientX - rect.left) / Math.max(rect.width, 1)) * 2 - 1;
@@ -1491,11 +1679,13 @@ export class FlipbookScene {
     const targets =
       this.layoutMode === 'spread'
         ? [this.rightPageMesh, this.leftPageMesh]
-        : [this.rightPageMesh];
+        : this.isRtl
+          ? [this.leftPageMesh]
+          : [this.rightPageMesh];
 
     const hits = this.raycaster.intersectObjects(targets, false);
     if (hits.length === 0) {
-      return { edge: 'none', pageY: 0 };
+      return { edge: 'none', side: 'none', pageY: 0 };
     }
 
     const hit = hits[0];
@@ -1511,27 +1701,40 @@ export class FlipbookScene {
 
     if (hit.object === this.rightPageMesh) {
       const u = clamp(this.localHitPt.x / Math.max(this.pageW, 0.01), 0, 1);
-      if (u >= outerThreshold && this.getNextTargetPage() !== null) {
-        return { edge: 'next', pageY };
+      if (u >= outerThreshold) {
+        const edge: 'next' | 'prev' = this.isRtl ? 'prev' : 'next';
+        const canTurn =
+          edge === 'next'
+            ? this.getNextTargetPage() !== null
+            : this.getPrevTargetPage() !== null;
+        if (canTurn) return { edge, side: 'right', pageY };
       }
-      if (
-        this.layoutMode === 'single' &&
-        u <= edgeFraction &&
-        this.getPrevTargetPage() !== null
-      ) {
-        return { edge: 'prev', pageY };
+      if (this.layoutMode === 'single' && !this.isRtl && u <= edgeFraction) {
+        if (this.getPrevTargetPage() !== null) {
+          return { edge: 'prev', side: 'none', pageY };
+        }
       }
-      return { edge: 'none', pageY };
+      return { edge: 'none', side: 'none', pageY };
     }
 
-    if (hit.object === this.leftPageMesh && this.layoutMode === 'spread') {
+    if (hit.object === this.leftPageMesh) {
       const u = clamp(-this.localHitPt.x / Math.max(this.pageW, 0.01), 0, 1);
-      if (u >= outerThreshold && this.getPrevTargetPage() !== null) {
-        return { edge: 'prev', pageY };
+      if (u >= outerThreshold) {
+        const edge: 'next' | 'prev' = this.isRtl ? 'next' : 'prev';
+        const canTurn =
+          edge === 'next'
+            ? this.getNextTargetPage() !== null
+            : this.getPrevTargetPage() !== null;
+        if (canTurn) return { edge, side: 'left', pageY };
+      }
+      if (this.layoutMode === 'single' && this.isRtl && u <= edgeFraction) {
+        if (this.getPrevTargetPage() !== null) {
+          return { edge: 'prev', side: 'none', pageY };
+        }
       }
     }
 
-    return { edge: 'none', pageY };
+    return { edge: 'none', side: 'none', pageY };
   }
 
   private clearHoverCurl(): void {
@@ -1644,8 +1847,10 @@ export class FlipbookScene {
     const rect = dom.getBoundingClientRect();
     const relY = clamp((e.clientY - rect.top) / Math.max(rect.height, 1), 0, 1);
 
-    // Pure hover feedback (no button pressed): exact outer-edge raycast hand cursor + 3D page bend
+    // Pure hover feedback (mouse only, no button pressed): exact outer-edge raycast hand cursor + 3D page bend
     if (this.activePointerId === null) {
+      if (e.pointerType === 'touch') return;
+
       if (this.zoom > 1.05) {
         dom.style.cursor = 'grab';
         if (this.targetHoverCurlNext > 0 || this.targetHoverCurlPrev > 0) {
@@ -1661,32 +1866,37 @@ export class FlipbookScene {
         return;
       }
 
-      const { edge, pageY } = this.detectBookEdgeHit(e.clientX, e.clientY, 0.2);
+      const { edge, side, pageY } = this.detectBookEdgeHit(
+        e.clientX,
+        e.clientY,
+        0.2
+      );
 
-      let nextTarget = 0;
-      let prevTarget = 0;
+      let rightTarget = 0;
+      let leftTarget = 0;
       let nextCursor = 'default';
 
-      if (edge === 'next') {
-        nextTarget = 1;
-        this.hoverYNext = pageY;
+      if (edge !== 'none') {
         nextCursor = 'pointer';
-      } else if (edge === 'prev') {
-        prevTarget = 1;
-        this.hoverYPrev = pageY;
-        nextCursor = 'pointer';
+        if (side === 'right') {
+          rightTarget = 1;
+          this.hoverYNext = pageY;
+        } else if (side === 'left') {
+          leftTarget = 1;
+          this.hoverYPrev = pageY;
+        }
       }
 
       dom.style.cursor = nextCursor;
 
       if (
-        nextTarget !== this.targetHoverCurlNext ||
-        prevTarget !== this.targetHoverCurlPrev ||
-        nextTarget > 0 ||
-        prevTarget > 0
+        rightTarget !== this.targetHoverCurlNext ||
+        leftTarget !== this.targetHoverCurlPrev ||
+        rightTarget > 0 ||
+        leftTarget > 0
       ) {
-        this.targetHoverCurlNext = nextTarget;
-        this.targetHoverCurlPrev = prevTarget;
+        this.targetHoverCurlNext = rightTarget;
+        this.targetHoverCurlPrev = leftTarget;
         this.requestRender();
       }
       return;
@@ -1713,26 +1923,35 @@ export class FlipbookScene {
     const bias = (relY - 0.5) * 2;
 
     if (!this.isDraggingTurn && !this.isFlipping && Math.abs(totalDx) > 12) {
-      if (totalDx < 0) {
-        const nextTarget = this.getNextTargetPage();
-        if (nextTarget !== null) {
-          this.isDraggingTurn = true;
-          dom.style.cursor = 'grabbing';
-          this.beginTurnVisuals('next', nextTarget, 0.02, bias);
-        }
-      } else {
-        const prevTarget = this.getPrevTargetPage();
-        if (prevTarget !== null) {
-          this.isDraggingTurn = true;
-          dom.style.cursor = 'grabbing';
-          this.beginTurnVisuals('prev', prevTarget, 0.98, bias);
-        }
+      // Drag Right->Left (totalDx < 0) = LTR Next / RTL Prev; Drag Left->Right (totalDx > 0) = LTR Prev / RTL Next
+      const physicalRightToLeft = totalDx < 0;
+      const dir: 'next' | 'prev' = physicalRightToLeft
+        ? this.isRtl
+          ? 'prev'
+          : 'next'
+        : this.isRtl
+          ? 'next'
+          : 'prev';
+      const targetPage =
+        dir === 'next' ? this.getNextTargetPage() : this.getPrevTargetPage();
+      if (targetPage !== null) {
+        this.isDraggingTurn = true;
+        dom.style.cursor = 'grabbing';
+        this.beginTurnVisuals(
+          dir,
+          targetPage,
+          physicalRightToLeft ? 0.02 : 0.98,
+          bias
+        );
       }
     }
 
     if (this.isDraggingTurn) {
       const dragSpan = Math.max(rect.width * 0.48, 160);
-      if (this.flipDirection === 'next') {
+      const physicalRightToLeft = this.isPhysicalRightToLeft(
+        this.flipDirection
+      );
+      if (physicalRightToLeft) {
         this.turnProgress = clamp(-totalDx / dragSpan, 0.01, 0.99);
       } else {
         this.turnProgress = clamp(1 - totalDx / dragSpan, 0.01, 0.99);
@@ -1772,22 +1991,25 @@ export class FlipbookScene {
       this.isDraggingTurn = false;
       this.renderer.domElement.style.cursor = 'default';
       const flickSpeed = Math.abs(totalDx) / elapsed;
-      if (this.flipDirection === 'next') {
+      const physicalRightToLeft = this.isPhysicalRightToLeft(
+        this.flipDirection
+      );
+      if (physicalRightToLeft) {
         const commit =
           this.turnProgress > 0.28 || (totalDx < -35 && flickSpeed > 0.35);
-        this.turnTarget = commit ? 1 : 0;
+        this.startTurnAnimation(commit ? 1 : 0);
         if (commit) ambientAudio.playPageFlip();
       } else {
         const commit =
           this.turnProgress < 0.72 || (totalDx > 35 && flickSpeed > 0.35);
-        this.turnTarget = commit ? 0 : 1;
+        this.startTurnAnimation(commit ? 0 : 1);
         if (commit) ambientAudio.playPageFlip();
       }
       this.requestRender();
       return;
     }
 
-    // Single click flips ONLY when clicking near the actual outer left/right edge of the open book
+    // Single tap/click flips when clicking near the actual outer left/right edge of the open book
     if (Math.hypot(totalDx, totalDy) < 12 && !this.isFlipping) {
       const { edge } = this.detectBookEdgeHit(e.clientX, e.clientY, 0.24);
       if (edge === 'next') {
@@ -1841,15 +2063,22 @@ export class FlipbookScene {
       rightPage,
       pageCount: this.pageCount,
       layoutMode: this.layoutMode,
+      readingDirection: this.readingDirection,
       zoom: this.targetZoom,
       isFlipping: this.isFlipping,
     });
   }
 
+  private idleTimerId: number | null = null;
+
   public setAnimationPaused(paused: boolean): void {
     if (this.idleAnimationPaused === paused) return;
     this.idleAnimationPaused = paused;
     if (paused) {
+      if (this.idleTimerId !== null) {
+        window.clearTimeout(this.idleTimerId);
+        this.idleTimerId = null;
+      }
       if (this.rafId !== null && !this.isFlipping && !this.isDraggingTurn) {
         cancelAnimationFrame(this.rafId);
         this.rafId = null;
@@ -1860,12 +2089,15 @@ export class FlipbookScene {
   }
 
   private requestRender(): void {
-    if (this.isDisposed || this.rafId !== null) return;
+    if (this.isDisposed) return;
+    if (this.idleTimerId !== null) {
+      window.clearTimeout(this.idleTimerId);
+      this.idleTimerId = null;
+    }
+    if (this.rafId !== null) return;
     this.lastFrameTime = performance.now();
     this.rafId = requestAnimationFrame(this.tick);
   }
-
-  private lastIdleCandleDraw = 0;
 
   private tick = (now: number): void => {
     this.rafId = null;
@@ -1874,39 +2106,11 @@ export class FlipbookScene {
     const dt = Math.min((now - this.lastFrameTime) / 1000, 0.05);
     this.lastFrameTime = now;
 
-    const hoverAnimating =
-      Math.abs(this.targetHoverCurlNext - this.hoverCurlNext) > 0.002 ||
-      Math.abs(this.targetHoverCurlPrev - this.hoverCurlPrev) > 0.002;
-
-    const isEntering = this.openEntrance < 1;
-    const isInteracting =
-      isEntering ||
-      this.isFlipping ||
-      this.isDraggingTurn ||
-      hoverAnimating ||
-      Math.abs(this.targetZoom - this.zoom) > 0.001 ||
-      Math.abs(this.targetPanX - this.panX) > 0.001 ||
-      Math.abs(this.targetPanY - this.panY) > 0.001;
-
     const ambienceAnimating = this.idleAnimationPaused
       ? false
       : this.ambienceRig.update(now * 0.001);
 
-    // Throttle only idle Candlelight slightly for battery life; keep Window Daylight silky 60fps!
-    if (
-      !isInteracting &&
-      ambienceAnimating &&
-      this.lightingMode === 'candle' &&
-      now - this.lastIdleCandleDraw < 33
-    ) {
-      this.rafId = requestAnimationFrame(this.tick);
-      return;
-    }
-    if (ambienceAnimating) {
-      this.lastIdleCandleDraw = now;
-    }
-
-    let needsMoreFrames = ambienceAnimating;
+    let needsImmediateFrame = false;
 
     // Silky book-settle opening entrance animation (~440ms cubic ease-out)
     if (this.openEntrance < 1) {
@@ -1917,7 +2121,7 @@ export class FlipbookScene {
       this.bookGroup.position.z = THREE.MathUtils.lerp(-0.28, 0, ease);
       this.bookGroup.scale.setScalar(THREE.MathUtils.lerp(0.92, 1.0, ease));
       if (this.openEntrance < 1) {
-        needsMoreFrames = true;
+        needsImmediateFrame = true;
       }
     }
 
@@ -1925,8 +2129,9 @@ export class FlipbookScene {
     if (!this.isFlipping && !this.isDraggingTurn) {
       const hoverLerp = Math.min(1, dt * 13);
       if (
-        Math.abs(this.targetHoverCurlNext - this.hoverCurlNext) > 0.002 ||
-        this.hoverCurlNext > 0.002
+        this.rightPageMesh.visible &&
+        (Math.abs(this.targetHoverCurlNext - this.hoverCurlNext) > 0.002 ||
+          this.hoverCurlNext > 0.002)
       ) {
         this.hoverCurlNext +=
           (this.targetHoverCurlNext - this.hoverCurlNext) * hoverLerp;
@@ -1942,12 +2147,12 @@ export class FlipbookScene {
           this.hoverYNext
         );
         if (Math.abs(this.targetHoverCurlNext - this.hoverCurlNext) > 0.002) {
-          needsMoreFrames = true;
+          needsImmediateFrame = true;
         }
       }
 
       if (
-        this.layoutMode === 'spread' &&
+        this.leftPageMesh.visible &&
         (Math.abs(this.targetHoverCurlPrev - this.hoverCurlPrev) > 0.002 ||
           this.hoverCurlPrev > 0.002)
       ) {
@@ -1965,7 +2170,7 @@ export class FlipbookScene {
           this.hoverYPrev
         );
         if (Math.abs(this.targetHoverCurlPrev - this.hoverCurlPrev) > 0.002) {
-          needsMoreFrames = true;
+          needsImmediateFrame = true;
         }
       }
     }
@@ -1983,30 +2188,41 @@ export class FlipbookScene {
       this.panX += panXDiff * k;
       this.panY += panYDiff * k;
       this.applyCameraTransform();
-      needsMoreFrames = true;
+      needsImmediateFrame = true;
     }
 
     if (this.isFlipping && !this.isDraggingTurn) {
-      const diff = this.turnTarget - this.turnProgress;
-      const remaining = Math.abs(diff);
-      // Real aerodynamic page physics: graceful lift -> fluid mid-arc glide -> soft air-cushioned landing!
-      const arcFlow = Math.sin(clamp(remaining, 0, 1) * Math.PI * 0.88);
-      const cushionBrake = Math.pow(clamp(remaining / 0.36, 0, 1), 0.78);
-      const dynamicSpeed =
-        2.15 * (0.14 + 0.96 * arcFlow * (0.3 + 0.7 * cushionBrake));
-      const step = Math.sign(diff) * Math.min(remaining, dt * dynamicSpeed);
+      // 100% Symmetric ease-in-out timing curve: lifting right->left and landing left->right
+      // move with identical unhurried grace on both single-page and 2-page spread views!
+      this.turnAnimElapsed += dt;
+      const rawP = clamp(
+        this.turnAnimElapsed / Math.max(this.turnAnimDuration, 0.001),
+        0,
+        1
+      );
+      const cubicEase =
+        rawP < 0.5
+          ? 4 * rawP * rawP * rawP
+          : 1 - Math.pow(-2 * rawP + 2, 3) / 2;
+      const sineEase = 0.5 - 0.5 * Math.cos(rawP * Math.PI);
+      const eased = cubicEase * 0.65 + sineEase * 0.35;
 
-      this.turnProgress = clamp(this.turnProgress + step, 0, 1);
-      this.turnVelocity = step / Math.max(dt, 0.001);
-
+      this.turnProgress = clamp(
+        THREE.MathUtils.lerp(this.turnStartProgress, this.turnTarget, eased),
+        0,
+        1
+      );
       this.updateTurningSheetGeometry(this.turnProgress, this.cornerBias);
 
-      if (Math.abs(this.turnTarget - this.turnProgress) > 0.0025) {
-        needsMoreFrames = true;
+      if (rawP < 1 && Math.abs(this.turnTarget - this.turnProgress) > 0.0015) {
+        needsImmediateFrame = true;
       } else {
-        const committed =
-          (this.flipDirection === 'next' && this.turnTarget === 1) ||
-          (this.flipDirection === 'prev' && this.turnTarget === 0);
+        const physicalRightToLeft = this.isPhysicalRightToLeft(
+          this.flipDirection
+        );
+        const committed = physicalRightToLeft
+          ? this.turnTarget === 1
+          : this.turnTarget === 0;
 
         if (committed && this.pendingTargetPage !== null) {
           this.currentPage = this.pendingTargetPage;
@@ -2019,23 +2235,34 @@ export class FlipbookScene {
         this.syncLayoutVisuals();
         void this.refreshVisibleTextures();
         this.emitState();
-        needsMoreFrames = true;
+        needsImmediateFrame = true;
       }
     }
 
+    const renderStart = performance.now();
     this.renderer.render(this.scene, this.camera);
+    const renderMs = performance.now() - renderStart;
 
-    if (
-      needsMoreFrames ||
-      this.isDraggingTurn ||
-      Math.abs(this.turnVelocity) > 999
-    ) {
+    if (needsImmediateFrame || this.isDraggingTurn) {
       this.rafId = requestAnimationFrame(this.tick);
+    } else if (ambienceAnimating && !this.idleAnimationPaused) {
+      // Adaptive GPU-breathing interval for idle Window Daylight / Candlelight:
+      // keeps mobile phones cool & UI touches 100% instant while running silky 60fps during interactions!
+      const minGap = this.isMobileDevice ? 48 : 34;
+      const waitMs = Math.min(320, Math.max(minGap, Math.round(renderMs * 2.4)));
+      this.idleTimerId = window.setTimeout(() => {
+        this.idleTimerId = null;
+        this.requestRender();
+      }, waitMs);
     }
   };
 
   private handleContextLost = (e: Event): void => {
     e.preventDefault();
+    if (this.idleTimerId !== null) {
+      window.clearTimeout(this.idleTimerId);
+      this.idleTimerId = null;
+    }
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
@@ -2050,6 +2277,10 @@ export class FlipbookScene {
 
   public dispose(): void {
     this.isDisposed = true;
+    if (this.idleTimerId !== null) {
+      window.clearTimeout(this.idleTimerId);
+      this.idleTimerId = null;
+    }
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;

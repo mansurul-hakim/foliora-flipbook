@@ -38,6 +38,7 @@ import {
 import type {
   BookRecord,
   LightingMode,
+  ReadingDirection,
   ShelfTheme,
   TocItem,
 } from '../types/book';
@@ -304,6 +305,7 @@ export function FlipbookReader({
       typeof window !== 'undefined' && window.innerWidth < 760
         ? 'single'
         : 'spread',
+    readingDirection: book.readingDirection ?? 'ltr',
     zoom: 1,
     isFlipping: false,
   });
@@ -328,8 +330,13 @@ export function FlipbookReader({
   const [isEditingToc, setIsEditingToc] = useState(false);
   const [draftTitle, setDraftTitle] = useState(book.title);
   const [draftAuthor, setDraftAuthor] = useState(book.author);
+  const [draftDirection, setDraftDirection] = useState<ReadingDirection>(
+    book.readingDirection ?? 'ltr'
+  );
   const [draftToc, setDraftToc] = useState<TocItem[]>(book.toc);
   const [isSavingMeta, setIsSavingMeta] = useState(false);
+
+  const isRtl = readerState.readingDirection === 'rtl';
 
   const tocPageSet = useMemo(() => {
     const set = new Set<number>();
@@ -422,9 +429,9 @@ export function FlipbookReader({
 
         const isMobile = window.innerWidth < 760;
         const session = new PdfBookSession({
-          maxCacheEntries: isMobile ? 6 : 8,
-          maxAnisotropy: 16,
-          targetWidth: isMobile ? 1480 : 1820,
+          maxCacheEntries: isMobile ? 5 : 8,
+          maxAnisotropy: isMobile ? 4 : 16,
+          targetWidth: isMobile ? 1140 : 1640,
         });
         sessionRef.current = session;
         await session.load(blob);
@@ -503,7 +510,7 @@ export function FlipbookReader({
     return () => window.clearTimeout(timer);
   }, [readerState.currentPage, book.id, book.lastPage, isLoading]);
 
-  // Keyboard navigation (Arrow keys, Space, Escape)
+  // Keyboard navigation (Arrow keys, Space, Escape) — automatically respects LTR & RTL reading direction!
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       const target = e.target as HTMLElement | null;
@@ -531,20 +538,32 @@ export function FlipbookReader({
         return;
       }
 
-      if (e.key === 'ArrowRight' || e.key === ' ') {
+      if (e.key === ' ') {
         e.preventDefault();
         wakeChrome();
         sceneRef.current?.turnNext();
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        wakeChrome();
+        if (isRtl) {
+          sceneRef.current?.turnPrev();
+        } else {
+          sceneRef.current?.turnNext();
+        }
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
         wakeChrome();
-        sceneRef.current?.turnPrev();
+        if (isRtl) {
+          sceneRef.current?.turnNext();
+        } else {
+          sceneRef.current?.turnPrev();
+        }
       }
     }
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isTocOpen, isPagesOpen, isAmbienceOpen, wakeChrome]);
+  }, [isTocOpen, isPagesOpen, isAmbienceOpen, wakeChrome, isRtl]);
 
   function handleSelectLightingMode(mode: LightingMode) {
     const preset = AMBIENCE_PRESETS.find((p) => p.id === mode);
@@ -631,33 +650,40 @@ export function FlipbookReader({
     const updated = await updateBookMeta(book.id, {
       title: draftTitle.trim() || book.title,
       author: draftAuthor.trim(),
+      readingDirection: draftDirection,
       toc: cleanedToc,
       tocSource: cleanedToc.length > 0 ? 'manual' : 'none',
     });
 
+    sceneRef.current?.setReadingDirection(draftDirection);
     setIsSavingMeta(false);
     setIsEditingToc(false);
     if (updated) onBookUpdated(updated);
   }
 
-  // Format crisp spread page label (e.g. "Page 2–3 of 6" or "Page 1 of 6")
+  // Format crisp spread page label (always ascending e.g. "Pages 2–3 of 6" for both LTR and RTL)
   const pageLabel =
     readerState.layoutMode === 'spread' &&
     readerState.leftPage !== null &&
     readerState.rightPage !== null
-      ? `Pages ${readerState.leftPage}–${readerState.rightPage} of ${readerState.pageCount}`
+      ? `Pages ${Math.min(readerState.leftPage, readerState.rightPage)}–${Math.max(readerState.leftPage, readerState.rightPage)} of ${readerState.pageCount}`
       : `Page ${readerState.currentPage} of ${readerState.pageCount}`;
 
   const canGoPrev =
     readerState.layoutMode === 'single'
       ? readerState.currentPage > 1
-      : readerState.leftPage !== null;
+      : isRtl
+        ? readerState.rightPage !== null
+        : readerState.leftPage !== null;
 
   const canGoNext =
     readerState.layoutMode === 'single'
       ? readerState.currentPage < readerState.pageCount
-      : readerState.rightPage !== null &&
-        readerState.rightPage < readerState.pageCount;
+      : isRtl
+        ? readerState.leftPage !== null &&
+          readerState.leftPage < readerState.pageCount
+        : readerState.rightPage !== null &&
+          readerState.rightPage < readerState.pageCount;
 
   return (
     <div
@@ -845,12 +871,17 @@ export function FlipbookReader({
         className={`reader-bottom-chrome ${chromeDimmed ? 'chrome-dimmed' : ''}`}
       >
         <button
-          id="btn-flip-prev"
+          id={isRtl ? 'btn-flip-next' : 'btn-flip-prev'}
           type="button"
           className="reader-mini-btn"
-          aria-label="Previous page"
-          disabled={!canGoPrev || readerState.isFlipping}
-          onClick={() => sceneRef.current?.turnPrev()}
+          aria-label={isRtl ? 'Next page' : 'Previous page'}
+          title={isRtl ? 'Next page' : 'Previous page'}
+          disabled={(isRtl ? !canGoNext : !canGoPrev) || readerState.isFlipping}
+          onClick={() =>
+            isRtl
+              ? sceneRef.current?.turnNext()
+              : sceneRef.current?.turnPrev()
+          }
         >
           <ChevronLeft size={16} />
         </button>
@@ -859,6 +890,7 @@ export function FlipbookReader({
           <input
             id="reader-page-scrubber"
             type="range"
+            dir={isRtl ? 'rtl' : 'ltr'}
             min={1}
             max={Math.max(1, readerState.pageCount)}
             value={readerState.currentPage}
@@ -877,12 +909,17 @@ export function FlipbookReader({
         </div>
 
         <button
-          id="btn-flip-next"
+          id={isRtl ? 'btn-flip-prev' : 'btn-flip-next'}
           type="button"
           className="reader-mini-btn"
-          aria-label="Next page"
-          disabled={!canGoNext || readerState.isFlipping}
-          onClick={() => sceneRef.current?.turnNext()}
+          aria-label={isRtl ? 'Previous page' : 'Next page'}
+          title={isRtl ? 'Previous page' : 'Next page'}
+          disabled={(isRtl ? !canGoPrev : !canGoNext) || readerState.isFlipping}
+          onClick={() =>
+            isRtl
+              ? sceneRef.current?.turnPrev()
+              : sceneRef.current?.turnNext()
+          }
         >
           <ChevronRight size={16} />
         </button>
@@ -915,6 +952,7 @@ export function FlipbookReader({
                   onClick={() => {
                     setDraftTitle(book.title);
                     setDraftAuthor(book.author);
+                    setDraftDirection(book.readingDirection ?? 'ltr');
                     setDraftToc(book.toc);
                     setIsEditingToc(true);
                   }}
@@ -980,6 +1018,35 @@ export function FlipbookReader({
                     value={draftAuthor}
                     onChange={(e) => setDraftAuthor(e.target.value)}
                   />
+                </div>
+                <div className="field-group">
+                  <span className="field-label">Page Flip Direction</span>
+                  <div
+                    className="direction-toggle-grid"
+                    role="group"
+                    aria-label="Page flip direction"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={draftDirection === 'ltr'}
+                      className={`direction-option-btn ${draftDirection === 'ltr' ? 'active' : ''}`}
+                      onClick={() => setDraftDirection('ltr')}
+                    >
+                      <span className="direction-option-head">
+                        <span>← Left</span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={draftDirection === 'rtl'}
+                      className={`direction-option-btn ${draftDirection === 'rtl' ? 'active' : ''}`}
+                      onClick={() => setDraftDirection('rtl')}
+                    >
+                      <span className="direction-option-head">
+                        <span>Right →</span>
+                      </span>
+                    </button>
+                  </div>
                 </div>
 
                 <div className="toc-section-header">

@@ -93,6 +93,7 @@ export type BookMetaPatch = Partial<
     | 'author'
     | 'toc'
     | 'tocSource'
+    | 'readingDirection'
     | 'lastPage'
     | 'coverBlob'
     | 'coverAspectRatio'

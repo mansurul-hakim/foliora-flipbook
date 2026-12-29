@@ -6,7 +6,12 @@ import {
   updateBookMeta,
   upsertBookRecord,
 } from '../db/database';
-import type { BookRecord, TocItem, TocSource } from '../types/book';
+import type {
+  BookRecord,
+  ReadingDirection,
+  TocItem,
+  TocSource,
+} from '../types/book';
 
 export const DRIVE_FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const FOLIORA_FOLDER_NAME = 'Foliora Books';
@@ -31,6 +36,7 @@ export interface DriveManifestBook {
   coverAspectRatio: number;
   toc: TocItem[];
   tocSource: TocSource;
+  readingDirection?: ReadingDirection;
   lastPage: number;
   createdAt: number;
   updatedAt: number;
@@ -450,6 +456,7 @@ class GoogleDriveSyncService {
           coverAspectRatio: local.coverAspectRatio,
           toc: local.toc,
           tocSource: local.tocSource,
+          readingDirection: local.readingDirection ?? 'ltr',
           lastPage: local.lastPage,
           createdAt: local.createdAt,
           updatedAt: local.updatedAt,
@@ -477,6 +484,7 @@ class GoogleDriveSyncService {
             coverAspectRatio: local.coverAspectRatio,
             toc: local.toc,
             tocSource: local.tocSource,
+            readingDirection: local.readingDirection ?? 'ltr',
             lastPage: local.lastPage,
             createdAt: local.createdAt,
             updatedAt: local.updatedAt,
@@ -492,6 +500,7 @@ class GoogleDriveSyncService {
             author: remote.author,
             toc: remote.toc,
             tocSource: remote.tocSource,
+            readingDirection: remote.readingDirection ?? local.readingDirection ?? 'ltr',
             lastPage: remote.lastPage,
             updatedAt: remote.updatedAt,
             driveFileId: remote.driveFileId,
@@ -533,6 +542,7 @@ class GoogleDriveSyncService {
         coverAspectRatio: remote.coverAspectRatio,
         toc: remote.toc,
         tocSource: remote.tocSource,
+        readingDirection: remote.readingDirection ?? 'ltr',
         lastPage: remote.lastPage,
         createdAt: remote.createdAt,
         updatedAt: remote.updatedAt,
