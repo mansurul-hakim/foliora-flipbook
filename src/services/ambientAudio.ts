@@ -8,15 +8,14 @@ import type { LightingMode } from '../types/book';
 /**
  * Zero-asset, ultra-lightweight (~0 KB media files, 100% offline) procedural Web Audio engine:
  * - Intimate, slow, velvety real-paper page flip (exact classic soft cotton-paper glide)
- * - Crystal-clean, ZERO-hiss ("no sho-sho / no rain") Environment-Aware Village Soundscapes:
- *   - Day (`window` / `room`): Pure quiet stillness between calls, clear natural small birds,
- *     occasional breathy village cuckoo (kokil) & wood-dove (ghughu), and rare soft passing
- *     breeze + swaying tree leaves that fade completely back to silence.
- *   - Evening (`lamp`): Peaceful dusk stillness with gentle early crickets, fading dove/birds,
- *     and rare soft evening breeze.
- *   - Night (`candle` / `dark`): Pure crisp village night — zero static hiss — layered with
- *     independent stereo jhi-jhi poka / field crickets, occasional breathy distant woodland owl
- *     & pond frog, and rare cool night tree breeze.
+ * - Ultra-smooth, spacious, ZERO-hiss / ZERO-plane-rumble Environment-Aware Village Soundscapes:
+ *   - Day (`window` / `room`): Pure quiet stillness between calls, natural small birds,
+ *     occasional breathy village cuckoo (kokil) & wood-dove (ghughu), and feather-soft
+ *     distant tree-leaves breeze (zero low-frequency airplane rumble!).
+ *   - Evening (`lamp`): Calm dusk stillness with turn-taking soft crickets & rare fading bird.
+ *   - Night (`candle` / `dark`): Smooth, unhurried, non-overlapping turn-taking night ambience —
+ *     silky distant crickets (jhi-jhi poka), occasional soft distant owl or pond frog,
+ *     and whisper-soft cool tree-leaves breeze.
  */
 
 export type SoundscapeProfile = 'day' | 'evening' | 'night';
@@ -46,16 +45,16 @@ class AmbientAudioEngine {
   private natureSources: AudioBufferSourceNode[] = [];
   private natureTimers: number[] = [];
 
-  // Passing Breeze & Tree-Leaves Nodes (stay at 0.0001 pure silence between breezes!)
-  private breezeBodyGain: GainNode | null = null;
-  private breezeBodyFilter: BiquadFilterNode | null = null;
-  private breezePan: StereoPannerNode | null = null;
+  // Feather-soft Tree-Leaves Breeze ONLY (ZERO low-frequency airplane rumble!)
   private leafRustleGain: GainNode | null = null;
   private leafRustleFilter: BiquadFilterNode | null = null;
-  private leafPan: StereoPannerNode | null = null;
 
   // Cached short breath noise buffer for bird air attacks, dove, cuckoo, owl & frog
   private breathNoiseBuf: AudioBuffer | null = null;
+
+  // Turn-taking night state (prevents overlapping/cluttered night calls!)
+  private lastNightPanSide = 1;
+  private nightCallsSinceWildlife = 0;
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -98,8 +97,7 @@ class AmbientAudioEngine {
 
   private computeMasterGain(): number {
     if (this.natureVolume <= 0.001) return 0.0001;
-    // Clear, natural dynamic range across slider without distortion
-    return Math.pow(this.natureVolume, 0.85) * 1.18;
+    return Math.pow(this.natureVolume, 0.85) * 1.15;
   }
 
   public setEnabled(enabled: boolean): void {
@@ -166,40 +164,8 @@ class AmbientAudioEngine {
   }
 
   /**
-   * Generates a silky, warm pink-brown air buffer used strictly during occasional breezes.
-   */
-  private createSeamlessAirBuffer(
-    ctx: AudioContext,
-    durationSec: number
-  ): AudioBuffer {
-    const length = Math.floor(ctx.sampleRate * durationSec);
-    const buffer = ctx.createBuffer(2, length, ctx.sampleRate);
-    for (let ch = 0; ch < 2; ch++) {
-      const out = buffer.getChannelData(ch);
-      let b0 = 0;
-      let b1 = 0;
-      let b2 = 0;
-      let b3 = 0;
-      for (let i = 0; i < length; i++) {
-        const white = Math.random() * 2 - 1;
-        b0 = 0.996 * b0 + white * 0.032;
-        b1 = 0.98 * b1 + white * 0.044;
-        b2 = 0.92 * b2 + white * 0.068;
-        b3 = 0.74 * b3 + white * 0.095;
-        out[i] = (b0 + b1 + b2 + b3) * 0.56;
-      }
-      const fade = Math.floor(ctx.sampleRate * 0.45);
-      for (let i = 0; i < fade; i++) {
-        const w = i / fade;
-        out[length - fade + i] =
-          out[length - fade + i] * (1 - w) + out[i] * w;
-      }
-    }
-    return buffer;
-  }
-
-  /**
-   * Generates an organic stereo fluttering tree-leaves buffer (only heard softly during breezes).
+   * Generates a delicate, feather-soft stereo rustling-leaves buffer:
+   * Pure airy canopy leaf whisper with subtle organic flutter (zero bass/airplane roar!).
    */
   private createSeamlessLeafFlutterBuffer(
     ctx: AudioContext,
@@ -211,29 +177,29 @@ class AmbientAudioEngine {
       const out = buffer.getChannelData(ch);
       let p0 = 0;
       let p1 = 0;
-      let flutterEnv = 0.6;
-      let flutterTarget = 0.6;
+      let flutterEnv = 0.55;
+      let flutterTarget = 0.55;
       let flutterStep = 0;
-      const phaseOffset = ch * 2.13;
+      const phaseOffset = ch * 2.17;
 
       for (let i = 0; i < length; i++) {
         const t = i / ctx.sampleRate;
         if (--flutterStep <= 0) {
-          flutterStep = Math.floor(ctx.sampleRate * randRange(0.05, 0.17));
-          flutterTarget = randRange(0.32, 1.12);
+          flutterStep = Math.floor(ctx.sampleRate * randRange(0.06, 0.19));
+          flutterTarget = randRange(0.36, 1.05);
         }
-        flutterEnv += (flutterTarget - flutterEnv) * 0.0028;
+        flutterEnv += (flutterTarget - flutterEnv) * 0.0022;
 
         const sway =
-          0.74 +
-          0.18 * Math.sin(t * 0.92 + phaseOffset) +
-          0.12 * Math.sin(t * 2.25 + phaseOffset * 1.7);
+          0.76 +
+          0.16 * Math.sin(t * 0.85 + phaseOffset) +
+          0.08 * Math.sin(t * 1.95 + phaseOffset * 1.6);
 
         const white = Math.random() * 2 - 1;
-        p0 = 0.94 * p0 + white * 0.16;
-        p1 = 0.72 * p1 + white * 0.28;
+        p0 = 0.92 * p0 + white * 0.14;
+        p1 = 0.72 * p1 + white * 0.24;
 
-        out[i] = (p0 * 0.6 + p1 * 0.4) * flutterEnv * sway * 0.68;
+        out[i] = (p0 * 0.55 + p1 * 0.45) * flutterEnv * sway * 0.55;
       }
 
       const fade = Math.floor(ctx.sampleRate * 0.5);
@@ -253,14 +219,15 @@ class AmbientAudioEngine {
     this.stopNatureAmbience(false);
     const sessionId = ++this.natureSessionId;
     const profile = this.activeProfile;
+    this.nightCallsSinceWildlife = 0;
 
-    // Gentle transparent limiter keeps volume natural and distortion-free
+    // Gentle transparent limiter keeps every sound silky & distortion-free
     const limiter = ctx.createDynamicsCompressor();
     limiter.threshold.value = -10;
     limiter.knee.value = 18;
     limiter.ratio.value = 3.0;
-    limiter.attack.value = 0.012;
-    limiter.release.value = 0.24;
+    limiter.attack.value = 0.015;
+    limiter.release.value = 0.25;
     limiter.connect(ctx.destination);
 
     const masterGain = ctx.createGain();
@@ -273,44 +240,12 @@ class AmbientAudioEngine {
     this.natureMasterGain = masterGain;
 
     // ------------------------------------------------------------------
-    // Layer 1: Occasional Soft Passing Breeze & Swaying Tree Leaves ONLY
-    // Starts & rests at 0.0001 (PURE SILENCE — ZERO constant "sho-sho" / rain sound!)
+    // Layer 1: Feather-Soft Occasional Tree-Leaves Breeze ONLY
+    // - High-passed cleanly at 920Hz -> ZERO low-end jet / airplane roar!
+    // - Low-passed cleanly at 2150Hz -> ZERO rain / static hiss!
+    // - Rests at 0.0001 pure silence between breezes!
     // ------------------------------------------------------------------
-    const airBuf = this.createSeamlessAirBuffer(ctx, 11.3);
     const leafBuf = this.createSeamlessLeafFlutterBuffer(ctx, 14.9);
-
-    const breezeSrc = ctx.createBufferSource();
-    breezeSrc.buffer = airBuf;
-    breezeSrc.loop = true;
-    breezeSrc.playbackRate.value = 0.9;
-
-    const breezeBodyFilter = ctx.createBiquadFilter();
-    breezeBodyFilter.type = 'bandpass';
-    breezeBodyFilter.frequency.value = 230;
-    breezeBodyFilter.Q.value = 0.8;
-
-    const breezeLp = ctx.createBiquadFilter();
-    breezeLp.type = 'lowpass';
-    breezeLp.frequency.value = 500;
-
-    const breezeBodyGain = ctx.createGain();
-    breezeBodyGain.gain.value = 0.0001;
-
-    const breezePan =
-      typeof ctx.createStereoPanner === 'function'
-        ? ctx.createStereoPanner()
-        : null;
-
-    breezeSrc.connect(breezeBodyFilter);
-    breezeBodyFilter.connect(breezeLp);
-    breezeLp.connect(breezeBodyGain);
-    if (breezePan) {
-      breezePan.pan.value = -0.15;
-      breezeBodyGain.connect(breezePan);
-      breezePan.connect(masterGain);
-    } else {
-      breezeBodyGain.connect(masterGain);
-    }
 
     const leafSrc = ctx.createBufferSource();
     leafSrc.buffer = leafBuf;
@@ -318,63 +253,47 @@ class AmbientAudioEngine {
 
     const leafHp = ctx.createBiquadFilter();
     leafHp.type = 'highpass';
-    leafHp.frequency.value = 560;
+    leafHp.frequency.value = 920;
+    leafHp.Q.value = 0.6;
 
     const leafRustleFilter = ctx.createBiquadFilter();
     leafRustleFilter.type = 'bandpass';
-    leafRustleFilter.frequency.value = 1220;
-    leafRustleFilter.Q.value = 0.95;
+    leafRustleFilter.frequency.value = 1380;
+    leafRustleFilter.Q.value = 0.85;
 
-    // Strict 2100Hz lowpass guarantees smooth swaying leaves — NEVER rain/static hiss!
     const leafTopLp = ctx.createBiquadFilter();
     leafTopLp.type = 'lowpass';
-    leafTopLp.frequency.value = 2100;
+    leafTopLp.frequency.value = 2150;
 
     const leafRustleGain = ctx.createGain();
     leafRustleGain.gain.value = 0.0001;
-
-    const leafPan =
-      typeof ctx.createStereoPanner === 'function'
-        ? ctx.createStereoPanner()
-        : null;
 
     leafSrc.connect(leafHp);
     leafHp.connect(leafRustleFilter);
     leafRustleFilter.connect(leafTopLp);
     leafTopLp.connect(leafRustleGain);
-    if (leafPan) {
-      leafPan.pan.value = 0.12;
-      leafRustleGain.connect(leafPan);
-      leafPan.connect(masterGain);
-    } else {
-      leafRustleGain.connect(masterGain);
-    }
+    leafRustleGain.connect(masterGain);
 
-    breezeSrc.start();
     leafSrc.start();
-    this.natureSources = [breezeSrc, leafSrc];
-    this.breezeBodyGain = breezeBodyGain;
-    this.breezeBodyFilter = breezeBodyFilter;
-    this.breezePan = breezePan;
+    this.natureSources = [leafSrc];
     this.leafRustleGain = leafRustleGain;
     this.leafRustleFilter = leafRustleFilter;
-    this.leafPan = leafPan;
 
     // ------------------------------------------------------------------
-    // Shared Far-Field Outdoor Bus (crisp natural distance without continuous noise)
+    // Shared Far-Field Outdoor Bus (warm, natural distance)
     // ------------------------------------------------------------------
     const ambientBus = ctx.createGain();
     ambientBus.gain.value = 1.0;
 
     const airLp = ctx.createBiquadFilter();
     airLp.type = 'lowpass';
-    airLp.frequency.value = profile === 'night' ? 5400 : 4500;
+    airLp.frequency.value = profile === 'night' ? 4200 : 4400;
 
     const delayL = ctx.createDelay(0.5);
-    delayL.delayTime.value = 0.13;
+    delayL.delayTime.value = 0.14;
     const echoLp = ctx.createBiquadFilter();
     echoLp.type = 'lowpass';
-    echoLp.frequency.value = 1750;
+    echoLp.frequency.value = 1650;
     const echoGain = ctx.createGain();
     echoGain.gain.value = 0.14;
 
@@ -387,54 +306,41 @@ class AmbientAudioEngine {
 
     this.ambientBusInput = ambientBus;
 
-    // Rare, smooth passing tree breeze (first one arrives softly after 14–24s, then every ~45–95s)
-    this.scheduleTimer(sessionId, randRange(14000, 24000), () =>
-      this.runSmoothTreeBreezeCycle(sessionId, profile)
+    // Occasional feather-soft tree-leaves breeze (first at ~16–26s, then every ~50–105s)
+    this.scheduleTimer(sessionId, randRange(16000, 26000), () =>
+      this.runSoftLeafBreezeCycle(sessionId, profile)
     );
 
     if (profile === 'day') {
-      // Quiet village daylight: clear natural small birds + occasional wood-dove & cuckoo (kokil)
       this.scheduleTimer(sessionId, randRange(900, 2400), () =>
         this.runDaySmallBirdCycle(sessionId)
       );
-      this.scheduleTimer(sessionId, randRange(6500, 13000), () =>
+      this.scheduleTimer(sessionId, randRange(7000, 14000), () =>
         this.runDayLargeBirdCycle(sessionId, 1.0)
       );
     } else if (profile === 'evening') {
-      // Calm dusk veranda: gentle early crickets + fading evening dove/small bird
-      this.scheduleTimer(sessionId, randRange(800, 2200), () =>
-        this.runNightCricketCycle(sessionId, -0.58, 4180, 0.72)
+      // Calm dusk veranda: single unhurried turn-taking soft cricket + occasional fading bird
+      this.scheduleTimer(sessionId, randRange(1400, 3200), () =>
+        this.runEveningConductor(sessionId)
       );
-      this.scheduleTimer(sessionId, randRange(5000, 11000), () =>
-        this.runDaySmallBirdCycle(sessionId, 0.65)
-      );
-      this.scheduleTimer(sessionId, randRange(14000, 24000), () =>
-        this.runDayLargeBirdCycle(sessionId, 0.68)
+      this.scheduleTimer(sessionId, randRange(14000, 26000), () =>
+        this.runDayLargeBirdCycle(sessionId, 0.65)
       );
     } else {
-      // Pure Village Night (Candlelight / Dark Room — ZERO continuous sho-sho hiss!):
-      // Three distinct stereo jhi-jhi poka / field crickets + occasional distant owl & pond frog
-      this.scheduleTimer(sessionId, randRange(500, 1500), () =>
-        this.runNightCricketCycle(sessionId, -0.68, 4160, 0.96)
-      );
-      this.scheduleTimer(sessionId, randRange(2400, 5200), () =>
-        this.runNightCricketCycle(sessionId, 0.64, 4520, 0.8)
-      );
-      this.scheduleTimer(sessionId, randRange(4800, 9200), () =>
-        this.runNightCricketCycle(sessionId, -0.18, 4860, 0.56)
-      );
-      this.scheduleTimer(sessionId, randRange(8500, 16500), () =>
-        this.runNightWildlifeCycle(sessionId)
+      // Serene Village Night (Candlelight / Dark Room):
+      // Single turn-taking conductor -> ZERO overlapping clutter, silky-smooth crickets + owl/frog!
+      this.scheduleTimer(sessionId, randRange(1100, 2400), () =>
+        this.runNightConductor(sessionId)
       );
     }
   }
 
   /**
-   * Occasional gentle passing wind & swaying tree leaves:
-   * Rises cleanly out of pure 0.0001 silence, glides gently across stereo trees,
-   * then fades cleanly ALL THE WAY BACK to 0.0001 silence (zero constant sho-sho!).
+   * Feather-soft passing breeze through distant tree leaves:
+   * Zero low-frequency rumble (never sounds like an airplane!), zero rain hiss —
+   * just a delicate whisper of swaying leaves rising gently out of silence and melting back.
    */
-  private runSmoothTreeBreezeCycle(
+  private runSoftLeafBreezeCycle(
     sessionId: number,
     profile: SoundscapeProfile
   ): void {
@@ -442,8 +348,6 @@ class AmbientAudioEngine {
       !this.natureEnabled ||
       this.natureSessionId !== sessionId ||
       !this.ctx ||
-      !this.breezeBodyGain ||
-      !this.breezeBodyFilter ||
       !this.leafRustleGain ||
       !this.leafRustleFilter
     ) {
@@ -453,70 +357,33 @@ class AmbientAudioEngine {
     const now = this.ctx.currentTime;
     const isNight = profile === 'night';
     const intensity = randRange(0.55, 1.0);
-    const riseSec = randRange(3.6, 5.4);
-    const holdSec = randRange(1.4, 2.8);
-    const fallSec = randRange(5.2, 8.0);
-    const leafLag = 0.7;
+    const riseSec = randRange(3.2, 4.8);
+    const holdSec = randRange(1.2, 2.4);
+    const fallSec = randRange(4.8, 7.2);
 
-    const startPan = Math.random() > 0.5 ? -0.5 : 0.5;
-    const endPan = -startPan * randRange(0.65, 1.0);
-    if (this.breezePan) {
-      this.breezePan.pan.setValueAtTime(startPan, now);
-      this.breezePan.pan.linearRampToValueAtTime(
-        endPan,
-        now + riseSec + holdSec + fallSec * 0.75
-      );
-    }
-    if (this.leafPan) {
-      this.leafPan.pan.setValueAtTime(startPan * 0.85, now + leafLag);
-      this.leafPan.pan.linearRampToValueAtTime(
-        endPan * 0.9,
-        now + leafLag + riseSec + holdSec + fallSec * 0.75
-      );
-    }
+    // Delicate, airy leaf rustle only (very soft — never roars like wind/plane!)
+    const leafPeak = (isNight ? 0.055 : 0.075) * (0.65 + intensity * 0.45);
 
-    // Soft, realistic passing gust — NEVER loud or rain-like!
-    const breezePeak = (isNight ? 0.14 : 0.19) * (0.65 + intensity * 0.45);
-    const leafPeak = (isNight ? 0.11 : 0.16) * (0.65 + intensity * 0.45);
-
-    this.breezeBodyGain.gain.setTargetAtTime(breezePeak, now, riseSec * 0.45);
-    this.breezeBodyFilter.frequency.setTargetAtTime(
-      270 + intensity * 120,
+    this.leafRustleGain.gain.setTargetAtTime(leafPeak, now, riseSec * 0.46);
+    this.leafRustleFilter.frequency.setTargetAtTime(
+      1420 + intensity * 210,
       now,
       riseSec * 0.5
     );
 
-    this.leafRustleGain.gain.setTargetAtTime(
-      leafPeak,
-      now + leafLag,
-      riseSec * 0.46
-    );
-    this.leafRustleFilter.frequency.setTargetAtTime(
-      1320 + intensity * 320,
-      now + leafLag,
-      riseSec * 0.5
-    );
-
-    // Return smoothly all the way back to pure silence (0.0001)
     const fallAt = now + riseSec + holdSec;
-    this.breezeBodyGain.gain.setTargetAtTime(0.0001, fallAt, fallSec * 0.38);
-    this.breezeBodyFilter.frequency.setTargetAtTime(220, fallAt, fallSec * 0.45);
-    this.leafRustleGain.gain.setTargetAtTime(
-      0.0001,
-      fallAt + 0.45,
-      fallSec * 0.36
-    );
+    this.leafRustleGain.gain.setTargetAtTime(0.0001, fallAt, fallSec * 0.36);
     this.leafRustleFilter.frequency.setTargetAtTime(
-      1180,
-      fallAt + 0.45,
+      1280,
+      fallAt,
       fallSec * 0.45
     );
 
-    const calmWaitMs = randRange(45000, 95000);
+    const calmWaitMs = randRange(50000, 105000);
     this.scheduleTimer(
       sessionId,
       (riseSec + holdSec + fallSec) * 1000 + calmWaitMs,
-      () => this.runSmoothTreeBreezeCycle(sessionId, profile)
+      () => this.runSoftLeafBreezeCycle(sessionId, profile)
     );
   }
 
@@ -532,8 +399,7 @@ class AmbientAudioEngine {
   }
 
   /**
-   * Bio-acoustic fast-gliding bird syrinx chirp:
-   * Sweeps sharply across natural high bird registers (2.6kHz–4.4kHz) with breathy air attack.
+   * Bio-acoustic fast-gliding bird syrinx chirp for Day birds.
    */
   private playBirdChirp(
     ctx: AudioContext,
@@ -579,7 +445,6 @@ class AmbientAudioEngine {
     osc.start(startTime);
     osc.stop(startTime + dur + 0.03);
 
-    // Subtle organic air-puff overtone
     const airSrc = ctx.createBufferSource();
     airSrc.buffer = this.getBreathNoiseBuffer(ctx);
     const airBp = ctx.createBiquadFilter();
@@ -597,9 +462,6 @@ class AmbientAudioEngine {
     airSrc.start(startTime, Math.random() * 1.1, dur + 0.02);
   }
 
-  /**
-   * Sparse, realistic distant village small birds ("theke theke pakhir kichirmichir").
-   */
   private triggerDaySmallBird(panOverride?: number, volScale = 1): void {
     if (!this.ctx || !this.ambientBusInput) return;
     const ctx = this.ctx;
@@ -739,9 +601,8 @@ class AmbientAudioEngine {
   }
 
   /**
-   * Sculpted breathy hollow bird-syrinx helper (used for Cuckoo & Owl):
-   * Slow soft breathy onset (75–100ms, ZERO percussive piano pluck!) + layered filtered air breath
-   * + subtle pitch glide so it unmistakably sounds like a living bird calling from distant trees.
+   * Sculpted breathy hollow bird-syrinx helper (for Cuckoo & Owl):
+   * Slow silky onset (ZERO piano pluck!) + warm breath sheath.
    */
   private playBreathyHollowCall(
     ctx: AudioContext,
@@ -752,13 +613,12 @@ class AmbientAudioEngine {
     fMid: number,
     fEnd: number,
     peakGain: number,
-    breathRatio = 0.55,
-    vibratoHz = 5.5,
-    vibratoDepth = 3.5
+    breathRatio = 0.5,
+    vibratoHz = 5.2,
+    vibratoDepth = 2.8
   ): void {
-    const atk = Math.min(dur * 0.38, 0.095);
+    const atk = Math.min(dur * 0.4, 0.105);
 
-    // 1. Soft breathy windpipe core (slow swell — never plucked like a piano!)
     const osc = ctx.createOscillator();
     osc.type = 'sine';
     osc.frequency.setValueAtTime(fStart, startTime);
@@ -777,7 +637,7 @@ class AmbientAudioEngine {
     coreEnv.gain.setValueAtTime(0.0001, startTime);
     coreEnv.gain.linearRampToValueAtTime(peakGain * 0.62, startTime + atk);
     coreEnv.gain.linearRampToValueAtTime(
-      peakGain * 0.56,
+      peakGain * 0.54,
       startTime + dur * 0.66
     );
     coreEnv.gain.exponentialRampToValueAtTime(0.0001, startTime + dur);
@@ -789,7 +649,6 @@ class AmbientAudioEngine {
     osc.stop(startTime + dur + 0.04);
     lfo.stop(startTime + dur + 0.04);
 
-    // 2. Resonant breath-air sheath around the same formant (gives real avian hollow breath!)
     const airSrc = ctx.createBufferSource();
     airSrc.buffer = this.getBreathNoiseBuffer(ctx);
     airSrc.loop = true;
@@ -799,12 +658,12 @@ class AmbientAudioEngine {
     airBp.frequency.setValueAtTime(fStart, startTime);
     airBp.frequency.exponentialRampToValueAtTime(fMid, startTime + dur * 0.45);
     airBp.frequency.exponentialRampToValueAtTime(fEnd, startTime + dur);
-    airBp.Q.value = 14;
+    airBp.Q.value = 15;
 
     const airEnv = ctx.createGain();
     airEnv.gain.setValueAtTime(0.0001, startTime);
     airEnv.gain.linearRampToValueAtTime(
-      peakGain * breathRatio * 2.1,
+      peakGain * breathRatio * 1.65,
       startTime + atk * 0.9
     );
     airEnv.gain.exponentialRampToValueAtTime(0.0001, startTime + dur);
@@ -815,9 +674,6 @@ class AmbientAudioEngine {
     airSrc.start(startTime, Math.random() * 1.1, dur + 0.04);
   }
 
-  /**
-   * 100% Noise-Driven Breathy Village Dove ("ghughu").
-   */
   private playBreathyCoo(
     ctx: AudioContext,
     dest: AudioNode,
@@ -870,10 +726,6 @@ class AmbientAudioEngine {
     tremOsc.stop(startTime + dur + 0.04);
   }
 
-  /**
-   * Occasional Day Larger Village Birds: alternates naturally between
-   * Breathy Woodland Cuckoo ("kokil / ku-huu") and Village Wood-Dove ("ghughu").
-   */
   private runDayLargeBirdCycle(sessionId: number, volScale = 1): void {
     if (
       !this.natureEnabled ||
@@ -894,7 +746,7 @@ class AmbientAudioEngine {
     distLp.connect(dest);
 
     if (Math.random() < 0.5) {
-      // Distant Village Cuckoo ("ku ... huu") — breathy hollow avian call, zero piano attack!
+      // Distant Village Cuckoo ("ku ... huu")
       const hi = randRange(620, 695);
       const lo = hi * randRange(0.76, 0.8);
       const v = randRange(0.11, 0.16) * volScale;
@@ -908,7 +760,7 @@ class AmbientAudioEngine {
         hi * 1.01,
         hi * 0.95,
         v,
-        0.65,
+        0.6,
         6,
         3
       );
@@ -921,12 +773,12 @@ class AmbientAudioEngine {
         lo * 0.99,
         lo * 0.93,
         v * 0.88,
-        0.7,
+        0.65,
         5.5,
         3
       );
     } else {
-      // Soft breathy 3-syllable Village Wood-Dove ("ghu ... ghu-ghuuu")
+      // Soft Village Wood-Dove ("ghu ... ghu-ghuuu")
       const base = randRange(440, 495);
       const v = randRange(0.28, 0.4) * volScale;
       this.playBreathyCoo(ctx, distLp, now, 0.34, base * 0.96, v * 0.8);
@@ -941,173 +793,148 @@ class AmbientAudioEngine {
       );
     }
 
-    this.scheduleTimer(sessionId, randRange(20000, 44000), () =>
+    this.scheduleTimer(sessionId, randRange(22000, 46000), () =>
       this.runDayLargeBirdCycle(sessionId, volScale)
     );
   }
 
   /**
-   * Authentic Village Night Cricket / Jhi-Jhi Poka stridulation (zero background hiss!).
+   * Silky, ultra-smooth distant Village Night Cricket ("jhi-jhi poka"):
+   * - Soft rounded micro-pulses (14ms gentle rise + 22ms smooth fall — ZERO harsh robotic clicks!)
+   * - Warm natural cricket register (3680–4080Hz, no shrill 6kHz overtone!)
    */
-  private playCricketChirp(
+  private playSmoothCricketChirp(
     ctx: AudioContext,
     dest: AudioNode,
     startTime: number,
     carrierHz: number,
     peakGain: number
   ): void {
-    const pulses = Math.random() > 0.35 ? 4 : 3;
-    const pulseDur = 0.023;
-    const pulseGap = 0.018;
-    const totalDur = pulses * (pulseDur + pulseGap) + 0.04;
+    const pulses = Math.random() > 0.4 ? 3 : 4;
+    const pulseDur = 0.036;
+    const pulseGap = 0.022;
+    const totalDur = pulses * (pulseDur + pulseGap) + 0.06;
 
     const osc = ctx.createOscillator();
     osc.type = 'sine';
     osc.frequency.setValueAtTime(carrierHz, startTime);
     osc.frequency.linearRampToValueAtTime(
-      carrierHz * 0.992,
+      carrierHz * 0.994,
       startTime + totalDur
     );
-
-    const harm = ctx.createOscillator();
-    harm.type = 'sine';
-    harm.frequency.value = carrierHz * 1.5;
-    const harmGain = ctx.createGain();
-    harmGain.gain.value = 0.16;
 
     const env = ctx.createGain();
     env.gain.setValueAtTime(0.0001, startTime);
 
     let t = startTime;
     for (let i = 0; i < pulses; i++) {
-      const pGain = peakGain * (i === 0 ? 0.78 : i === pulses - 1 ? 0.72 : 1.0);
+      const shape = i === 0 ? 0.65 : i === pulses - 1 ? 0.6 : 1.0;
+      const pGain = peakGain * shape;
       env.gain.setValueAtTime(0.0001, t);
-      env.gain.linearRampToValueAtTime(pGain, t + 0.005);
-      env.gain.linearRampToValueAtTime(0.0001, t + pulseDur);
+      env.gain.linearRampToValueAtTime(pGain, t + 0.014);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + pulseDur);
       t += pulseDur + pulseGap;
     }
 
     osc.connect(env);
-    harm.connect(harmGain);
-    harmGain.connect(env);
     env.connect(dest);
-
     osc.start(startTime);
-    harm.start(startTime);
     osc.stop(startTime + totalDur + 0.03);
-    harm.stop(startTime + totalDur + 0.03);
-  }
-
-  private runNightCricketCycle(
-    sessionId: number,
-    panBase: number,
-    baseHz: number,
-    volScale: number
-  ): void {
-    if (
-      !this.natureEnabled ||
-      this.natureSessionId !== sessionId ||
-      !this.ctx ||
-      !this.ambientBusInput
-    ) {
-      return;
-    }
-
-    const ctx = this.ctx;
-    const pan = panBase + randRange(-0.14, 0.14);
-    const dest = this.createAmbientPanner(ctx, pan);
-
-    const cricketLp = ctx.createBiquadFilter();
-    cricketLp.type = 'lowpass';
-    cricketLp.frequency.value = 5200;
-    cricketLp.connect(dest);
-
-    const chirpCount = Math.floor(randRange(2, 6.2));
-    const cadence = randRange(0.54, 0.85);
-    const hz = baseHz * randRange(0.985, 1.015);
-    const vol = randRange(0.09, 0.145) * volScale;
-
-    let t = ctx.currentTime + 0.04;
-    for (let i = 0; i < chirpCount; i++) {
-      this.playCricketChirp(
-        ctx,
-        cricketLp,
-        t,
-        hz * randRange(0.996, 1.004),
-        vol * randRange(0.85, 1.08)
-      );
-      t += cadence * randRange(0.94, 1.06);
-    }
-
-    const phraseMs = chirpCount * cadence * 1000;
-    const restMs =
-      Math.random() < 0.42 ? randRange(1800, 4400) : randRange(5200, 12500);
-    this.scheduleTimer(sessionId, phraseMs + restMs, () =>
-      this.runNightCricketCycle(sessionId, panBase, baseHz, volScale)
-    );
   }
 
   /**
-   * Occasional Night Village Wildlife: alternates between
-   * Breathy Distant Woodland Owl ("hu ... huuu") and Organic Pond Frog ("krrk ... krrk").
+   * Triggers ONE smooth, calm cricket phrase (2–3 soft rhythmic chirps) and returns its duration in ms.
    */
-  private runNightWildlifeCycle(sessionId: number): void {
-    if (
-      !this.natureEnabled ||
-      this.natureSessionId !== sessionId ||
-      !this.ctx ||
-      !this.ambientBusInput
-    ) {
-      return;
+  private triggerOneSmoothCricketPhrase(volScale = 1): number {
+    if (!this.ctx || !this.ambientBusInput) return 1500;
+    const ctx = this.ctx;
+
+    // Gently alternate left/right garden trees so sound breathes spatially without colliding
+    this.lastNightPanSide = -this.lastNightPanSide;
+    const pan = this.lastNightPanSide * randRange(0.32, 0.72);
+    const dest = this.createAmbientPanner(ctx, pan);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 4050;
+    lp.connect(dest);
+
+    const chirpCount = Math.random() < 0.55 ? 2 : 3;
+    const cadence = randRange(0.84, 1.16);
+    const baseHz =
+      this.lastNightPanSide < 0
+        ? randRange(3680, 3860)
+        : randRange(3900, 4080);
+    const vol = randRange(0.042, 0.068) * volScale;
+
+    let t = ctx.currentTime + 0.05;
+    for (let i = 0; i < chirpCount; i++) {
+      this.playSmoothCricketChirp(
+        ctx,
+        lp,
+        t,
+        baseHz * randRange(0.996, 1.004),
+        vol * randRange(0.86, 1.05)
+      );
+      t += cadence * randRange(0.95, 1.05);
     }
 
+    return Math.ceil(chirpCount * cadence * 1000);
+  }
+
+  /**
+   * Triggers ONE smooth, soft far-off night owl OR gentle distant pond frog and returns duration ms.
+   */
+  private triggerOneSmoothNightWildlife(): number {
+    if (!this.ctx || !this.ambientBusInput) return 1500;
     const ctx = this.ctx;
     const now = ctx.currentTime + 0.05;
-    const dest = this.createAmbientPanner(ctx, randRange(-0.76, 0.76));
+    const dest = this.createAmbientPanner(ctx, randRange(-0.7, 0.7));
 
     const distLp = ctx.createBiquadFilter();
     distLp.type = 'lowpass';
-    distLp.frequency.value = 1150;
+    distLp.frequency.value = 960;
     distLp.connect(dest);
 
-    if (Math.random() < 0.5) {
-      // Distant Breathy Woodland Owl ("hu ... huuu") — soft slow breathy swell, never piano-like!
-      const f = randRange(335, 395);
-      const v = randRange(0.095, 0.14);
+    if (Math.random() < 0.52) {
+      // Soft, velvety far-off woodland owl ("hu ... huuu")
+      const f = randRange(335, 385);
+      const v = randRange(0.068, 0.098);
       this.playBreathyHollowCall(
         ctx,
         distLp,
         now,
-        0.34,
+        0.38,
+        f * 0.95,
+        f * 1.01,
         f * 0.94,
-        f * 1.02,
-        f * 0.93,
-        v * 0.85,
-        0.8,
-        5.5,
-        2.8
+        v * 0.82,
+        0.52,
+        4.8,
+        2.2
       );
       this.playBreathyHollowCall(
         ctx,
         distLp,
-        now + 0.78,
-        0.64,
+        now + 0.88,
+        0.68,
         f * 1.0,
         f * 0.93,
-        f * 0.84,
+        f * 0.85,
         v,
-        0.85,
-        5.2,
-        3.2
+        0.56,
+        4.6,
+        2.4
       );
+      return 1750;
     } else {
-      // Organic Noise-Croak Distant Pond Frog ("krrk ... krrk")
-      const f = randRange(255, 330);
-      const vol = randRange(0.18, 0.27);
-      const calls = Math.random() > 0.45 ? 2 : 1;
+      // Smooth, mellow distant pond frog (soft warm low trill — zero harsh static rasp!)
+      const f = randRange(245, 305);
+      const vol = randRange(0.11, 0.16);
+      const calls = Math.random() > 0.5 ? 2 : 1;
       for (let i = 0; i < calls; i++) {
-        const start = now + i * randRange(0.62, 0.85);
-        const dur = randRange(0.18, 0.25);
+        const start = now + i * randRange(0.74, 0.95);
+        const dur = randRange(0.22, 0.28);
 
         const src = ctx.createBufferSource();
         src.buffer = this.getBreathNoiseBuffer(ctx);
@@ -1115,17 +942,17 @@ class AmbientAudioEngine {
 
         const bp = ctx.createBiquadFilter();
         bp.type = 'bandpass';
-        bp.frequency.setValueAtTime(f * 0.85, start);
-        bp.frequency.exponentialRampToValueAtTime(f * 1.18, start + dur * 0.6);
+        bp.frequency.setValueAtTime(f * 0.88, start);
+        bp.frequency.exponentialRampToValueAtTime(f * 1.12, start + dur * 0.6);
         bp.frequency.exponentialRampToValueAtTime(f * 0.96, start + dur);
-        bp.Q.value = 9.5;
+        bp.Q.value = 11;
 
         const raspGain = ctx.createGain();
-        raspGain.gain.value = 0.55;
+        raspGain.gain.value = 0.72;
         const raspOsc = ctx.createOscillator();
-        raspOsc.frequency.value = randRange(32, 40);
+        raspOsc.frequency.value = randRange(26, 33);
         const raspDepth = ctx.createGain();
-        raspDepth.gain.value = 0.45;
+        raspDepth.gain.value = 0.26;
         raspOsc.connect(raspDepth);
         raspDepth.connect(raspGain.gain);
 
@@ -1133,7 +960,7 @@ class AmbientAudioEngine {
         env.gain.setValueAtTime(0.0001, start);
         env.gain.linearRampToValueAtTime(
           vol * (i === 0 ? 1 : 0.8),
-          start + 0.04
+          start + 0.065
         );
         env.gain.exponentialRampToValueAtTime(0.0001, start + dur);
 
@@ -1146,10 +973,53 @@ class AmbientAudioEngine {
         raspOsc.start(start);
         raspOsc.stop(start + dur + 0.03);
       }
+      return calls === 2 ? 1400 : 500;
+    }
+  }
+
+  /**
+   * Single turn-taking Evening Conductor: calm unhurried dusk cricket or soft dusk bird,
+   * never overlapping!
+   */
+  private runEveningConductor(sessionId: number): void {
+    if (!this.natureEnabled || this.natureSessionId !== sessionId) return;
+
+    let durMs = 1500;
+    if (Math.random() < 0.65) {
+      durMs = this.triggerOneSmoothCricketPhrase(0.78);
+    } else {
+      this.triggerDaySmallBird(undefined, 0.58);
+      durMs = 900;
     }
 
-    this.scheduleTimer(sessionId, randRange(24000, 54000), () =>
-      this.runNightWildlifeCycle(sessionId)
+    const pauseMs = randRange(5500, 12500);
+    this.scheduleTimer(sessionId, durMs + pauseMs, () =>
+      this.runEveningConductor(sessionId)
+    );
+  }
+
+  /**
+   * Single turn-taking Night Conductor:
+   * Strictly ONE gentle sound at a time (soft cricket phrase OR occasional distant owl/frog)
+   * separated by peaceful 4.5–10.5s calm pauses — ZERO cluttered overlapping!
+   */
+  private runNightConductor(sessionId: number): void {
+    if (!this.natureEnabled || this.natureSessionId !== sessionId) return;
+
+    let durMs = 1800;
+    this.nightCallsSinceWildlife++;
+
+    if (this.nightCallsSinceWildlife >= 4 && Math.random() < 0.52) {
+      this.nightCallsSinceWildlife = 0;
+      durMs = this.triggerOneSmoothNightWildlife();
+    } else {
+      durMs = this.triggerOneSmoothCricketPhrase(1.0);
+    }
+
+    // Peaceful unhurried silence between night sounds (4.5s to 10.5s)
+    const pauseMs = randRange(4500, 10500);
+    this.scheduleTimer(sessionId, durMs + pauseMs, () =>
+      this.runNightConductor(sessionId)
     );
   }
 
@@ -1162,12 +1032,8 @@ class AmbientAudioEngine {
     this.natureSources = [];
     this.natureMasterGain = null;
     this.ambientBusInput = null;
-    this.breezeBodyGain = null;
-    this.breezeBodyFilter = null;
-    this.breezePan = null;
     this.leafRustleGain = null;
     this.leafRustleFilter = null;
-    this.leafPan = null;
 
     if (!oldMaster || !this.ctx) {
       for (const s of oldSources) {
