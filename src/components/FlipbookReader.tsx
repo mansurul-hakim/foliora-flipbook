@@ -331,7 +331,7 @@ export function FlipbookReader({
   const [roomLight, setRoomLight] = useState(initialRoomLight);
   const [soundEnabled, setSoundEnabled] = useState(false);
   const [natureEnabled, setNatureEnabled] = useState(false);
-  const [natureVolume, setNatureVolume] = useState(0.45);
+  const [natureVolume, setNatureVolume] = useState(0.58);
 
   // Inline TOC / Info Editor inside TOC drawer
   const [isEditingToc, setIsEditingToc] = useState(false);
