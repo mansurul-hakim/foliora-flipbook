@@ -1,3 +1,7 @@
+/*!
+ * Foliora Flipbook — 3D Flipbook Reader UI
+ * Copyright (c) 2026 Mansurul Hakim Shakib <mansurulhakim@gmail.com>
+ */
 import {
   ArrowLeft,
   BookOpen,
@@ -26,7 +30,10 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { savePreferences, updateBookMeta } from '../db/database';
-import { ambientAudio } from '../services/ambientAudio';
+import {
+  ambientAudio,
+  getSoundscapeProfile,
+} from '../services/ambientAudio';
 import { googleDriveSync } from '../services/googleDriveSync';
 import { PdfBookSession } from '../services/pdfPageRenderer';
 import { AMBIENCE_PRESETS } from '../three/ambienceRig';
@@ -42,7 +49,7 @@ import type {
   ShelfTheme,
   TocItem,
 } from '../types/book';
-import { clamp, generateId } from '../utils/format';
+import { clamp, generateId, isMobileGpuDevice } from '../utils/format';
 
 function parsePageInput(raw: string): number {
   const ascii = raw
@@ -427,7 +434,7 @@ export function FlipbookReader({
           return;
         }
 
-        const isMobile = window.innerWidth < 760;
+        const isMobile = isMobileGpuDevice();
         const session = new PdfBookSession({
           maxCacheEntries: isMobile ? 5 : 8,
           maxAnisotropy: isMobile ? 8 : 16,
@@ -457,6 +464,7 @@ export function FlipbookReader({
         );
 
         scene.setLightingMode(initialLightingMode);
+        ambientAudio.setEnvironmentMode(initialLightingMode);
         scene.applyReadingComfort(initialPaperWarmth, initialRoomLight);
         sceneRef.current = scene;
         setPdfSession(session);
@@ -569,6 +577,7 @@ export function FlipbookReader({
     const preset = AMBIENCE_PRESETS.find((p) => p.id === mode);
     setLightingMode(mode);
     sceneRef.current?.setLightingMode(mode);
+    ambientAudio.setEnvironmentMode(mode);
     onLightingModeChange?.(mode);
 
     if (preset) {
@@ -610,6 +619,7 @@ export function FlipbookReader({
   function handleToggleNatureSound() {
     const next = !natureEnabled;
     setNatureEnabled(next);
+    ambientAudio.setEnvironmentMode(lightingMode);
     ambientAudio.setNatureVolume(natureVolume);
     ambientAudio.setNatureEnabled(next);
   }
@@ -1350,8 +1360,12 @@ export function FlipbookReader({
             >
               <Trees size={15} />
               <span>
-                Calm Nature Sound:{' '}
-                <strong>{natureEnabled ? 'On' : 'Off'}</strong>
+                Nature ({getSoundscapeProfile(lightingMode) === 'night'
+                  ? 'Night'
+                  : getSoundscapeProfile(lightingMode) === 'evening'
+                    ? 'Dusk'
+                    : 'Day'}
+                ): <strong>{natureEnabled ? 'On' : 'Off'}</strong>
               </span>
             </button>
 

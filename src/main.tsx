@@ -1,7 +1,23 @@
+/*!
+ * Foliora Flipbook — Personal 3D Library & Flipbook Reader
+ * Copyright (c) 2026 Mansurul Hakim Shakib <mansurulhakim@gmail.com>
+ * All rights reserved.
+ */
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { FOLIORA_COPYRIGHT } from './constants/copyright';
 import './index.css';
 import App from './App.tsx';
+
+// Hard-embed immutable author & copyright metadata into the runtime bundle
+if (typeof window !== 'undefined') {
+  Object.defineProperty(window, '__FOLIORA_COPYRIGHT__', {
+    value: FOLIORA_COPYRIGHT,
+    writable: false,
+    configurable: false,
+    enumerable: true,
+  });
+}
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -8,6 +8,8 @@ export default defineConfig({
     chunkSizeWarningLimit: 650,
     rolldownOptions: {
       output: {
+        postBanner:
+          '/*! Foliora Flipbook — Copyright (c) 2026 Mansurul Hakim Shakib <mansurulhakim@gmail.com> | All rights reserved. */\n',
         codeSplitting: {
           groups: [
             {

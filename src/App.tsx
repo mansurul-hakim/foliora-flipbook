@@ -1,3 +1,8 @@
+/*!
+ * Foliora Flipbook — Personal 3D Library & Flipbook Reader
+ * Copyright (c) 2026 Mansurul Hakim Shakib <mansurulhakim@gmail.com>
+ * All rights reserved.
+ */
 import {
   Box,
   Check,
@@ -9,9 +14,11 @@ import {
   X,
 } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { AboutModal } from './components/AboutModal';
 import { BookshelfView } from './components/BookshelfView';
 import { DeleteBookModal } from './components/DeleteBookModal';
 import { Header } from './components/Header';
+import { FOLIORA_COPYRIGHT } from './constants/copyright';
 import {
   DEFAULT_PREFERENCES,
   deleteBook,
@@ -71,9 +78,10 @@ export function App() {
   const [shelfMode, setShelfMode] = useState<'3d' | 'grid'>('3d');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Active reader, upload modal, drive sync, delete confirm, and quick details inspector states
+  // Active reader, upload modal, drive sync, about modal, delete confirm, and quick details inspector states
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [isDriveSyncOpen, setIsDriveSyncOpen] = useState(false);
+  const [isAboutOpen, setIsAboutOpen] = useState(false);
   const [driveUser, setDriveUser] = useState<GoogleDriveUser | null>(null);
   const [droppedFile, setDroppedFile] = useState<File | null>(null);
   const [readingBook, setReadingBook] = useState<BookRecord | null>(null);
@@ -267,6 +275,7 @@ export function App() {
         pendingSyncCount={pendingSyncCount}
         onThemeChange={handleThemeChange}
         onDriveSyncClick={() => setIsDriveSyncOpen(true)}
+        onAboutClick={() => setIsAboutOpen(true)}
         onAddBookClick={() => {
           setDroppedFile(null);
           setIsUploadOpen(true);
@@ -442,6 +451,38 @@ export function App() {
         )}
       </main>
 
+      <footer className="site-footer" aria-label="Application attribution">
+        <div className="site-footer-inner">
+          <span>
+            {FOLIORA_COPYRIGHT.appName} · Crafted by{' '}
+            <strong>{FOLIORA_COPYRIGHT.author}</strong>
+          </span>
+          <span className="site-footer-sep" aria-hidden="true">
+            ·
+          </span>
+          <span>© {FOLIORA_COPYRIGHT.year}</span>
+          <span className="site-footer-sep" aria-hidden="true">
+            ·
+          </span>
+          <a
+            href={`mailto:${FOLIORA_COPYRIGHT.email}`}
+            className="site-footer-link"
+          >
+            {FOLIORA_COPYRIGHT.email}
+          </a>
+          <span className="site-footer-sep" aria-hidden="true">
+            ·
+          </span>
+          <button
+            type="button"
+            className="site-footer-link site-footer-btn"
+            onClick={() => setIsAboutOpen(true)}
+          >
+            About
+          </button>
+        </div>
+      </footer>
+
       {isGlobalDragging && !isUploadOpen && !readingBook && (
         <div className="drag-overlay" aria-hidden="true">
           <div className="drag-overlay-card">
@@ -508,6 +549,8 @@ export function App() {
           />
         )}
       </Suspense>
+
+      {isAboutOpen && <AboutModal onClose={() => setIsAboutOpen(false)} />}
 
       {pendingDeleteBook && (
         <DeleteBookModal

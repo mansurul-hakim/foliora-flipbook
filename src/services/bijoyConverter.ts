@@ -1,3 +1,4 @@
+/*! Foliora Flipbook — Copyright (c) 2026 Mansurul Hakim Shakib <mansurulhakim@gmail.com> */
 /**
  * Lightweight, zero-dependency Bijoy Classic (SutonnyMJ / SutonnyOMJ / Boishakhi / Tonny)
  * ANSI-to-Unicode Bengali converter + Bengali/Indic Unicode repair utilities.

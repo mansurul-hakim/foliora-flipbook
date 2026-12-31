@@ -1,3 +1,4 @@
+/*! Foliora Flipbook — Copyright (c) 2026 Mansurul Hakim Shakib <mansurulhakim@gmail.com> */
 import * as THREE from 'three';
 import type { LightingMode, ShelfTheme } from '../types/book';
 import type { ReaderLayoutMode } from './FlipbookScene';

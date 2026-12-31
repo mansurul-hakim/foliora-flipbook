@@ -1,7 +1,13 @@
 {
   "name": "foliora-flipbook",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
+  "description": "Foliora Flipbook — Personal 3D Library & Flipbook Reader",
+  "author": {
+    "name": "Mansurul Hakim Shakib",
+    "email": "mansurulhakim@gmail.com"
+  },
+  "copyright": "Copyright (c) 2026 Mansurul Hakim Shakib",
   "type": "module",
   "scripts": {
     "dev": "vite",

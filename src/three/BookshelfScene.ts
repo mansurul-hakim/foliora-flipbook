@@ -1,7 +1,8 @@
+/*! Foliora Flipbook — Copyright (c) 2026 Mansurul Hakim Shakib <mansurulhakim@gmail.com> */
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { BookRecord, ShelfTheme } from '../types/book';
-import { clamp } from '../utils/format';
+import { clamp, isMobileGpuDevice } from '../utils/format';
 import {
   applySharpTextMipBias,
   createBookSpineTexture,
@@ -137,10 +138,7 @@ export class BookshelfScene {
 
     const width = Math.max(container.clientWidth, 320);
     const height = Math.max(container.clientHeight, 360);
-    const isMobileDevice =
-      width < 760 ||
-      (typeof navigator !== 'undefined' &&
-        /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent));
+    const isMobileDevice = isMobileGpuDevice(width);
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -148,8 +146,9 @@ export class BookshelfScene {
       powerPreference: 'default',
     });
     this.renderer.setClearColor(0x000000, 0);
+    const maxPixelRatio = isMobileDevice ? (width < 760 ? 2.5 : 1.5) : 1.5;
     this.renderer.setPixelRatio(
-      Math.min(window.devicePixelRatio || 1, isMobileDevice ? 2.5 : 1.5)
+      Math.min(window.devicePixelRatio || 1, maxPixelRatio)
     );
     this.renderer.setSize(width, height);
     this.renderer.shadowMap.enabled = true;
@@ -596,7 +595,7 @@ export class BookshelfScene {
     // Place sculpted 3D hardcover books on their wooden shelves
     const maxAnisotropy = Math.min(
       this.renderer.capabilities.getMaxAnisotropy(),
-      width < 760 ? 8 : 16
+      isMobileGpuDevice(width) ? 8 : 16
     );
 
     this.books.forEach((book, index) => {

@@ -1,32 +1,51 @@
-/**
- * Zero-asset, ultra-lightweight procedural Web Audio engine (~0 KB media files, 100% offline):
- * - Gentle, realistic papery page-flip rustle (soft fingertip lift -> airy mid-arc glide -> feather-soft settle, zero harsh slap)
- * - Non-repeating Calm Woodland Nature ambience (zero rain hiss, zero noticeable loop pattern):
- *   1. Soft swaying tree leaves & organic wind gusts ("gach dular sound")
- *   2. Quiet ambient small-bird chirping & soft distant responses ("choto pakhir kichirmichir")
- *   3. Occasional distant soothing larger-bird calls (wood-dove/ghughu coo, distant cuckoo, woodland flute bird)
- * Both sounds stay OFF until the user explicitly enables them.
+/*!
+ * Foliora Flipbook — Procedural Audio & Environment Soundscape Engine
+ * Copyright (c) 2026 Mansurul Hakim Shakib <mansurulhakim@gmail.com>
+ * All rights reserved.
  */
+import type { LightingMode } from '../types/book';
+
+/**
+ * Zero-asset, ultra-lightweight (~0 KB media files, 100% offline) procedural Web Audio engine:
+ * - Intimate, slow, velvety real-paper page flip (zero sharp "rifle" crack or bass slap!)
+ * - Environment-aware, sophisticated, non-repeating Village Nature Soundscapes:
+ *   - Day (`window` / `room`): Quiet village stillness, sparse far-off birds ("theke theke"),
+ *     and rare gentle tree-leaves breeze every ~1–2 minutes.
+ *   - Evening (`lamp`): Calm twilight transition with fading dusk birds & gentle early crickets.
+ *   - Night (`candle` / `dark`): Peaceful village night with soft distant jhi-jhi poka / crickets,
+ *     far-off night owl / distant pond frog, and rare cool night breeze.
+ */
+
+export type SoundscapeProfile = 'day' | 'evening' | 'night';
 
 function randRange(min: number, max: number): number {
   return min + Math.random() * (max - min);
+}
+
+export function getSoundscapeProfile(mode: LightingMode): SoundscapeProfile {
+  if (mode === 'candle' || mode === 'dark') return 'night';
+  if (mode === 'lamp') return 'evening';
+  return 'day';
 }
 
 class AmbientAudioEngine {
   private ctx: AudioContext | null = null;
   private flipEnabled = false;
 
-  // Calm Woodland & Birds Ambience state
+  // Environment-aware Village Ambience state
   private natureEnabled = false;
   private natureVolume = 0.45;
+  private activeProfile: SoundscapeProfile = 'day';
   private natureSessionId = 0;
+
   private natureMasterGain: GainNode | null = null;
-  private birdBusInput: GainNode | null = null;
+  private ambientBusInput: GainNode | null = null;
   private natureSources: AudioBufferSourceNode[] = [];
   private natureTimers: number[] = [];
   private windSwellGain: GainNode | null = null;
   private leafShimmerGain: GainNode | null = null;
   private windFilter: BiquadFilterNode | null = null;
+  private nightChorusGain: GainNode | null = null;
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -52,15 +71,25 @@ class AmbientAudioEngine {
     }
   }
 
+  public setEnvironmentMode(mode: LightingMode): void {
+    const nextProfile = getSoundscapeProfile(mode);
+    if (nextProfile === this.activeProfile) return;
+    this.activeProfile = nextProfile;
+    if (this.natureEnabled) {
+      // Smoothly crossfade into the new environment's Day / Dusk / Night soundscape
+      this.startNatureAmbience();
+    }
+  }
+
   public setNatureVolume(volume: number): void {
     this.natureVolume = Math.max(0, Math.min(1, volume));
     if (this.ctx && this.natureMasterGain && this.natureEnabled) {
       const now = this.ctx.currentTime;
       this.natureMasterGain.gain.cancelScheduledValues(now);
       this.natureMasterGain.gain.setTargetAtTime(
-        Math.max(0.0001, this.natureVolume * 0.48),
+        Math.max(0.0001, this.natureVolume * 0.42),
         now,
-        0.09
+        0.12
       );
     }
   }
@@ -96,9 +125,9 @@ class AmbientAudioEngine {
   }
 
   /**
-   * Creates a seamless prime-duration soft pink-noise buffer (no audible click or short periodicity).
+   * Generates a silky, seamless prime-duration warm pink-brown noise buffer.
    */
-  private createSeamlessNoiseBuffer(
+  private createSeamlessSoftNoiseBuffer(
     ctx: AudioContext,
     durationSec: number
   ): AudioBuffer {
@@ -110,17 +139,15 @@ class AmbientAudioEngine {
       let b1 = 0;
       let b2 = 0;
       let b3 = 0;
-      let b4 = 0;
       for (let i = 0; i < length; i++) {
         const white = Math.random() * 2 - 1;
-        b0 = 0.997 * b0 + white * 0.029;
-        b1 = 0.985 * b1 + white * 0.032;
-        b2 = 0.95 * b2 + white * 0.048;
-        b3 = 0.85 * b3 + white * 0.095;
-        b4 = 0.55 * b4 + white * 0.14;
-        out[i] = (b0 + b1 + b2 + b3 + b4) * 0.34;
+        b0 = 0.996 * b0 + white * 0.025;
+        b1 = 0.982 * b1 + white * 0.032;
+        b2 = 0.935 * b2 + white * 0.046;
+        b3 = 0.78 * b3 + white * 0.072;
+        out[i] = (b0 + b1 + b2 + b3) * 0.3;
       }
-      const fade = Math.floor(ctx.sampleRate * 0.25);
+      const fade = Math.floor(ctx.sampleRate * 0.35);
       for (let i = 0; i < fade; i++) {
         const w = i / fade;
         out[length - fade + i] =
@@ -134,64 +161,66 @@ class AmbientAudioEngine {
     const ctx = this.ensureContext();
     if (!ctx) return;
 
-    this.stopNatureAmbience(true);
+    // Gentle fade-out of any prior profile before starting new session
+    this.stopNatureAmbience(false);
     const sessionId = ++this.natureSessionId;
+    const profile = this.activeProfile;
 
     const masterGain = ctx.createGain();
     masterGain.gain.setValueAtTime(0.0001, ctx.currentTime);
     masterGain.gain.linearRampToValueAtTime(
-      Math.max(0.001, this.natureVolume * 0.48),
-      ctx.currentTime + 0.8
+      Math.max(0.001, this.natureVolume * 0.42),
+      ctx.currentTime + 1.15
     );
     masterGain.connect(ctx.destination);
     this.natureMasterGain = masterGain;
 
     // ------------------------------------------------------------------
-    // Layer 1: Gentle Swaying Tree Leaves & Woodland Breeze (zero rain hiss!)
-    // Uses two prime-length buffers (7.3s & 11.1s) + irregular stochastic wind gusts
+    // Layer 1: Calm Village Air & Rare Tree-Leaves Breeze (every ~1–2 mins!)
+    // Almost silent at rest — zero constant blowing wind or rain hiss!
     // ------------------------------------------------------------------
-    const breezeBuf = this.createSeamlessNoiseBuffer(ctx, 7.3);
-    const leafBuf = this.createSeamlessNoiseBuffer(ctx, 11.1);
+    const breezeBuf = this.createSeamlessSoftNoiseBuffer(ctx, 9.7);
+    const leafBuf = this.createSeamlessSoftNoiseBuffer(ctx, 13.1);
 
-    // Warm hollow air moving softly through branches
     const breezeSrc = ctx.createBufferSource();
     breezeSrc.buffer = breezeBuf;
     breezeSrc.loop = true;
 
     const windFilter = ctx.createBiquadFilter();
     windFilter.type = 'bandpass';
-    windFilter.frequency.value = 320;
-    windFilter.Q.value = 0.95;
+    windFilter.frequency.value = 260;
+    windFilter.Q.value = 0.85;
 
-    const windWarmLp = ctx.createBiquadFilter();
-    windWarmLp.type = 'lowpass';
-    windWarmLp.frequency.value = 720;
+    const windLp = ctx.createBiquadFilter();
+    windLp.type = 'lowpass';
+    windLp.frequency.value = 540;
 
+    // Barely-there open-air serenity floor (0.016 — quiet calm room, never noisy wind!)
     const windSwellGain = ctx.createGain();
-    windSwellGain.gain.value = 0.16;
+    windSwellGain.gain.value = 0.016;
 
     breezeSrc.connect(windFilter);
-    windFilter.connect(windWarmLp);
-    windWarmLp.connect(windSwellGain);
+    windFilter.connect(windLp);
+    windLp.connect(windSwellGain);
     windSwellGain.connect(masterGain);
 
-    // Delicate tree-leaf rustle (only audible during gentle passing gusts, fades to calm!)
+    // Subtle mango/bamboo leaf rustle — stays near 0 when calm, gently swells once every ~1-2 min
     const leafSrc = ctx.createBufferSource();
     leafSrc.buffer = leafBuf;
     leafSrc.loop = true;
-    leafSrc.playbackRate.value = 0.94;
+    leafSrc.playbackRate.value = 0.91;
 
     const leafBp = ctx.createBiquadFilter();
     leafBp.type = 'bandpass';
-    leafBp.frequency.value = 1850;
-    leafBp.Q.value = 1.15;
+    leafBp.frequency.value = 1480;
+    leafBp.Q.value = 1.25;
 
     const leafLp = ctx.createBiquadFilter();
     leafLp.type = 'lowpass';
-    leafLp.frequency.value = 3400;
+    leafLp.frequency.value = 2500;
 
     const leafShimmerGain = ctx.createGain();
-    leafShimmerGain.gain.value = 0.045;
+    leafShimmerGain.gain.value = 0.002;
 
     leafSrc.connect(leafBp);
     leafBp.connect(leafLp);
@@ -206,55 +235,114 @@ class AmbientAudioEngine {
     this.leafShimmerGain = leafShimmerGain;
 
     // ------------------------------------------------------------------
-    // Shared Soft Woodland Air Reverb Bus for Distant Birds
+    // Layer 2 (Night & Evening only): Whisper-soft Distant Jhi-Jhi Chorus Bed
     // ------------------------------------------------------------------
-    const birdBus = ctx.createGain();
-    birdBus.gain.value = 1.0;
+    if (profile === 'night' || profile === 'evening') {
+      const chorusSrc = ctx.createBufferSource();
+      chorusSrc.buffer = leafBuf;
+      chorusSrc.loop = true;
+      chorusSrc.playbackRate.value = 1.07;
 
-    const birdDistanceLp = ctx.createBiquadFilter();
-    birdDistanceLp.type = 'lowpass';
-    birdDistanceLp.frequency.value = 5400;
+      const chorusBp1 = ctx.createBiquadFilter();
+      chorusBp1.type = 'bandpass';
+      chorusBp1.frequency.value = 4350;
+      chorusBp1.Q.value = 9.5;
 
-    // Subtle open-air woodland echo (gentle stereo depth so birds sound outdoors among trees)
-    const delayL = ctx.createDelay(0.6);
-    delayL.delayTime.value = 0.17;
-    const delayR = ctx.createDelay(0.6);
-    delayR.delayTime.value = 0.26;
+      const chorusLp = ctx.createBiquadFilter();
+      chorusLp.type = 'lowpass';
+      chorusLp.frequency.value = 5400;
 
-    const echoFilter = ctx.createBiquadFilter();
-    echoFilter.type = 'lowpass';
-    echoFilter.frequency.value = 2200;
+      const nightChorusGain = ctx.createGain();
+      nightChorusGain.gain.value = profile === 'night' ? 0.018 : 0.007;
+
+      chorusSrc.connect(chorusBp1);
+      chorusBp1.connect(chorusLp);
+      chorusLp.connect(nightChorusGain);
+      nightChorusGain.connect(masterGain);
+
+      chorusSrc.start();
+      this.natureSources.push(chorusSrc);
+      this.nightChorusGain = nightChorusGain;
+
+      this.runNightChorusBreath(sessionId, profile);
+    }
+
+    // ------------------------------------------------------------------
+    // Shared Far-Field Outdoor Air Bus (gentle distance lowpass + soft natural open-air echo)
+    // Makes birds & night crickets sound genuinely far away outside a quiet window!
+    // ------------------------------------------------------------------
+    const ambientBus = ctx.createGain();
+    ambientBus.gain.value = 1.0;
+
+    const airLp = ctx.createBiquadFilter();
+    airLp.type = 'lowpass';
+    airLp.frequency.value = profile === 'night' ? 4800 : 3900;
+
+    const delayL = ctx.createDelay(0.7);
+    delayL.delayTime.value = 0.21;
+    const delayR = ctx.createDelay(0.7);
+    delayR.delayTime.value = 0.34;
+
+    const echoLp = ctx.createBiquadFilter();
+    echoLp.type = 'lowpass';
+    echoLp.frequency.value = 1900;
 
     const echoGain = ctx.createGain();
-    echoGain.gain.value = 0.22;
+    echoGain.gain.value = 0.26;
 
-    birdBus.connect(birdDistanceLp);
-    birdDistanceLp.connect(masterGain);
+    ambientBus.connect(airLp);
+    airLp.connect(masterGain);
 
-    birdDistanceLp.connect(delayL);
-    delayL.connect(echoFilter);
-    birdDistanceLp.connect(delayR);
-    delayR.connect(echoFilter);
-    echoFilter.connect(echoGain);
+    airLp.connect(delayL);
+    delayL.connect(echoLp);
+    airLp.connect(delayR);
+    delayR.connect(echoLp);
+    echoLp.connect(echoGain);
     echoGain.connect(masterGain);
 
-    this.birdBusInput = birdBus;
+    this.ambientBusInput = ambientBus;
 
-    // Kick off independent non-repeating stochastic schedulers
-    this.runWindGustCycle(sessionId);
-    this.scheduleTimer(sessionId, randRange(650, 1700), () =>
-      this.runSmallBirdCycle(sessionId)
+    // Schedule the first gentle tree breeze after 18–35s, then every ~55–125s (1–2 minutes!)
+    this.scheduleTimer(sessionId, randRange(18000, 35000), () =>
+      this.runRareTreeBreezeCycle(sessionId)
     );
-    this.scheduleTimer(sessionId, randRange(3800, 7200), () =>
-      this.runLargeBirdCycle(sessionId)
-    );
+
+    if (profile === 'day') {
+      // Quiet village daytime: sparse far-off small birds + occasional lone wood-dove / doel
+      this.scheduleTimer(sessionId, randRange(1400, 3400), () =>
+        this.runDaySmallBirdCycle(sessionId)
+      );
+      this.scheduleTimer(sessionId, randRange(7500, 14500), () =>
+        this.runDayLargeBirdCycle(sessionId)
+      );
+    } else if (profile === 'evening') {
+      // Calm dusk veranda: early gentle distant cricket + rare fading evening bird
+      this.scheduleTimer(sessionId, randRange(1200, 2800), () =>
+        this.runNightCricketCycle(sessionId, -0.58, 4180, 0.58)
+      );
+      this.scheduleTimer(sessionId, randRange(9000, 19000), () =>
+        this.runDayLargeBirdCycle(sessionId, 0.55)
+      );
+    } else {
+      // Authentic Village Night (Candlelight / Dark Room):
+      // Two independent far-garden jhi-jhi crickets + occasional distant owl / pond frog
+      this.scheduleTimer(sessionId, randRange(700, 1900), () =>
+        this.runNightCricketCycle(sessionId, -0.68, 4160, 0.92)
+      );
+      this.scheduleTimer(sessionId, randRange(3600, 7200), () =>
+        this.runNightCricketCycle(sessionId, 0.64, 4490, 0.72)
+      );
+      this.scheduleTimer(sessionId, randRange(11000, 22000), () =>
+        this.runNightWildlifeCycle(sessionId)
+      );
+    }
   }
 
   /**
-   * Organic non-repeating tree-breeze gusts: gently swells leaf rustle for 3–6s,
-   * then settles back into calm woodland air for 4–10s.
+   * Rare, unhurried village tree-leaves breeze occurring roughly every 1–2 minutes (55–125s):
+   * swells softly through distant branches for ~9–14s, then returns to calm stillness.
    */
-  private runWindGustCycle(sessionId: number): void {
+  private runRareTreeBreezeCycle(sessionId: number): void {
     if (
       !this.natureEnabled ||
       this.natureSessionId !== sessionId ||
@@ -267,61 +355,86 @@ class AmbientAudioEngine {
     }
 
     const now = this.ctx.currentTime;
-    const riseSec = randRange(2.4, 5.2);
-    const holdSec = randRange(0.8, 2.6);
-    const fallSec = randRange(3.2, 6.4);
-    const calmPauseSec = randRange(2.5, 7.5);
+    const riseSec = randRange(3.6, 5.8);
+    const holdSec = randRange(1.4, 3.0);
+    const fallSec = randRange(4.8, 7.6);
+    const intensity = randRange(0.55, 1.0);
 
-    const gustStrength = randRange(0.55, 1.0);
-    const peakWind = 0.14 + gustStrength * 0.2;
-    const peakLeaf = 0.03 + gustStrength * 0.075;
-    const peakFreq = 290 + gustStrength * 230;
-
-    this.windSwellGain.gain.setTargetAtTime(peakWind, now, riseSec * 0.42);
-    this.leafShimmerGain.gain.setTargetAtTime(peakLeaf, now, riseSec * 0.48);
-    this.windFilter.frequency.setTargetAtTime(peakFreq, now, riseSec * 0.45);
-
-    const fallStart = now + riseSec + holdSec;
+    // Subtle, tasteful gust — NEVER overpowering!
     this.windSwellGain.gain.setTargetAtTime(
-      randRange(0.08, 0.14),
-      fallStart,
-      fallSec * 0.45
+      0.036 + intensity * 0.038,
+      now,
+      riseSec * 0.45
     );
     this.leafShimmerGain.gain.setTargetAtTime(
-      randRange(0.015, 0.035),
-      fallStart,
-      fallSec * 0.42
+      0.014 + intensity * 0.022,
+      now,
+      riseSec * 0.5
     );
     this.windFilter.frequency.setTargetAtTime(
-      randRange(235, 310),
-      fallStart,
-      fallSec * 0.48
+      300 + intensity * 140,
+      now,
+      riseSec * 0.5
     );
 
-    const totalMs = (riseSec + holdSec + fallSec + calmPauseSec) * 1000;
-    this.scheduleTimer(sessionId, totalMs, () =>
-      this.runWindGustCycle(sessionId)
+    const fallAt = now + riseSec + holdSec;
+    this.windSwellGain.gain.setTargetAtTime(0.014, fallAt, fallSec * 0.45);
+    this.leafShimmerGain.gain.setTargetAtTime(0.002, fallAt, fallSec * 0.4);
+    this.windFilter.frequency.setTargetAtTime(250, fallAt, fallSec * 0.5);
+
+    // Wait ~55 to 125 seconds before the next gentle passing breeze
+    const calmWaitMs = randRange(55000, 125000);
+    this.scheduleTimer(
+      sessionId,
+      (riseSec + holdSec + fallSec) * 1000 + calmWaitMs,
+      () => this.runRareTreeBreezeCycle(sessionId)
     );
   }
 
   /**
-   * Connects a mono/stereo sound node into the bird bus with subtle random stereo panning.
+   * Slowly modulates the subtle far-off nighttime jhi-jhi cicada shimmer so it breathes naturally.
    */
-  private createBirdPanner(ctx: AudioContext, pan: number): AudioNode {
-    if (!this.birdBusInput) return ctx.destination;
+  private runNightChorusBreath(
+    sessionId: number,
+    profile: SoundscapeProfile
+  ): void {
+    if (
+      !this.natureEnabled ||
+      this.natureSessionId !== sessionId ||
+      !this.ctx ||
+      !this.nightChorusGain
+    ) {
+      return;
+    }
+    const base = profile === 'night' ? 0.018 : 0.006;
+    const target = base * randRange(0.55, 1.45);
+    const durSec = randRange(7, 16);
+    this.nightChorusGain.gain.setTargetAtTime(
+      target,
+      this.ctx.currentTime,
+      durSec * 0.4
+    );
+    this.scheduleTimer(sessionId, durSec * 1000, () =>
+      this.runNightChorusBreath(sessionId, profile)
+    );
+  }
+
+  private createAmbientPanner(ctx: AudioContext, pan: number): AudioNode {
+    if (!this.ambientBusInput) return ctx.destination;
     if (typeof ctx.createStereoPanner === 'function') {
       const panner = ctx.createStereoPanner();
       panner.pan.value = Math.max(-0.85, Math.min(0.85, pan));
-      panner.connect(this.birdBusInput);
+      panner.connect(this.ambientBusInput);
       return panner;
     }
-    return this.birdBusInput;
+    return this.ambientBusInput;
   }
 
   /**
-   * Synthesizes a single delicate organic small-bird chirp note using soft FM syrinx modulation.
+   * Synthesizes a soft, breathy far-field organic tone with gentle air attack & decay
+   * (zero harsh beep or synthetic squareness).
    */
-  private playChirpNote(
+  private playOrganicTone(
     ctx: AudioContext,
     dest: AudioNode,
     startTime: number,
@@ -336,350 +449,457 @@ class AmbientAudioEngine {
     const osc = ctx.createOscillator();
     osc.type = 'sine';
     osc.frequency.setValueAtTime(fStart, startTime);
-    osc.frequency.exponentialRampToValueAtTime(fMid, startTime + dur * 0.42);
+    osc.frequency.exponentialRampToValueAtTime(fMid, startTime + dur * 0.45);
     osc.frequency.exponentialRampToValueAtTime(fEnd, startTime + dur);
 
-    // Subtle soft second harmonic gives real airy bird-throat warmth without harsh beepiness
-    const overtone = ctx.createOscillator();
-    overtone.type = 'sine';
-    overtone.frequency.setValueAtTime(fStart * 2.0, startTime);
-    overtone.frequency.exponentialRampToValueAtTime(
-      fMid * 2.0,
-      startTime + dur * 0.42
-    );
-    overtone.frequency.exponentialRampToValueAtTime(
-      fEnd * 2.0,
-      startTime + dur
-    );
-
-    const overtoneGain = ctx.createGain();
-    overtoneGain.gain.value = 0.08;
-
-    let modOsc: OscillatorNode | null = null;
     if (vibratoHz > 0 && vibratoDepth > 0) {
-      modOsc = ctx.createOscillator();
-      modOsc.type = 'sine';
-      modOsc.frequency.value = vibratoHz;
-      const modGain = ctx.createGain();
-      modGain.gain.value = vibratoDepth;
-      modOsc.connect(modGain);
-      modGain.connect(osc.frequency);
-      modOsc.start(startTime);
-      modOsc.stop(startTime + dur + 0.03);
+      const lfo = ctx.createOscillator();
+      lfo.type = 'sine';
+      lfo.frequency.value = vibratoHz;
+      const lfoGain = ctx.createGain();
+      lfoGain.gain.value = vibratoDepth;
+      lfo.connect(lfoGain);
+      lfoGain.connect(osc.frequency);
+      lfo.start(startTime);
+      lfo.stop(startTime + dur + 0.04);
     }
 
     const env = ctx.createGain();
+    const atk = Math.min(dur * 0.34, 0.045);
     env.gain.setValueAtTime(0.0001, startTime);
     env.gain.exponentialRampToValueAtTime(
-      Math.max(0.0008, peakGain),
-      startTime + Math.min(0.022, dur * 0.25)
+      Math.max(0.0004, peakGain),
+      startTime + atk
     );
     env.gain.exponentialRampToValueAtTime(0.0001, startTime + dur);
 
     osc.connect(env);
-    overtone.connect(overtoneGain);
-    overtoneGain.connect(env);
     env.connect(dest);
-
     osc.start(startTime);
-    overtone.start(startTime);
-    osc.stop(startTime + dur + 0.03);
-    overtone.stop(startTime + dur + 0.03);
+    osc.stop(startTime + dur + 0.04);
   }
 
   /**
-   * Quiet ambient small-bird chirping ("choto sound er kichirmichir"):
-   * Randomly picks among 6 distinct woodland songbird micro-phrases, varying pitch, stereo side,
-   * rhythm, and occasional gentle far-off reply chirps so it never feels patterned.
+   * Sparse, delicate far-off village small birds ("theke theke halka pakhir dak"):
+   * Quiet, airy, distant, and spaced naturally with calm silences in between.
    */
-  private triggerSmallBirdPhrase(panOverride?: number, volScale = 1): void {
-    if (!this.ctx || !this.birdBusInput) return;
+  private triggerDaySmallBird(panOverride?: number, volScale = 1): void {
+    if (!this.ctx || !this.ambientBusInput) return;
     const ctx = this.ctx;
-    const now = ctx.currentTime + 0.03;
-    const pan = panOverride ?? randRange(-0.82, 0.82);
-    const dest = this.createBirdPanner(ctx, pan);
-    const vol = randRange(0.035, 0.085) * volScale;
-    const pattern = Math.floor(Math.random() * 6);
+    const now = ctx.currentTime + 0.04;
+    const pan = panOverride ?? randRange(-0.8, 0.8);
+    const dest = this.createAmbientPanner(ctx, pan);
 
-    if (pattern === 0) {
-      // Soft rising single meadow peep
-      const base = randRange(2900, 4100);
-      this.playChirpNote(
+    const distFilter = ctx.createBiquadFilter();
+    distFilter.type = 'lowpass';
+    distFilter.frequency.value = randRange(2700, 3600);
+    distFilter.connect(dest);
+
+    const vol = randRange(0.018, 0.042) * volScale;
+    const motif = Math.floor(Math.random() * 5);
+
+    if (motif === 0) {
+      // Quiet single distant garden peep
+      const f = randRange(2550, 3350);
+      this.playOrganicTone(
         ctx,
-        dest,
+        distFilter,
         now,
-        randRange(0.075, 0.12),
-        base * 0.86,
-        base * 1.14,
-        base * 1.02,
+        randRange(0.09, 0.14),
+        f * 0.9,
+        f * 1.12,
+        f * 0.98,
         vol
       );
-    } else if (pattern === 1) {
-      // Delicate 2-note titmouse tweet-tweet
-      const base = randRange(3100, 4400);
-      const gap = randRange(0.11, 0.17);
-      this.playChirpNote(
+    } else if (motif === 1) {
+      // Soft two-note village weaver/sparrow chirp
+      const f = randRange(2750, 3550);
+      this.playOrganicTone(
         ctx,
-        dest,
+        distFilter,
         now,
-        0.075,
-        base * 0.92,
-        base * 1.16,
-        base * 0.96,
-        vol
-      );
-      this.playChirpNote(
-        ctx,
-        dest,
-        now + gap,
         0.085,
-        base * 0.96,
-        base * 1.22,
-        base * 1.04,
-        vol * 0.88
+        f * 0.92,
+        f * 1.14,
+        f * 0.95,
+        vol
       );
-    } else if (pattern === 2) {
-      // Tiny quick 3-4 note kichir-michir warbler chatter
-      const base = randRange(2750, 3900);
-      const count = Math.random() > 0.45 ? 3 : 4;
-      let t = now;
-      for (let i = 0; i < count; i++) {
-        const d = randRange(0.055, 0.085);
-        const shift = randRange(0.92, 1.14);
-        this.playChirpNote(
-          ctx,
-          dest,
-          t,
-          d,
-          base * shift * 0.9,
-          base * shift * 1.18,
-          base * shift * 0.95,
-          vol * (0.78 + Math.random() * 0.25)
-        );
-        t += d + randRange(0.04, 0.09);
-      }
-    } else if (pattern === 3) {
-      // Gentle falling songbird trill
-      const base = randRange(3400, 4600);
-      this.playChirpNote(
+      this.playOrganicTone(
         ctx,
-        dest,
-        now,
-        randRange(0.15, 0.22),
-        base * 1.1,
-        base * 0.98,
-        base * 0.82,
-        vol * 0.85,
-        randRange(26, 38),
-        randRange(85, 145)
-      );
-    } else if (pattern === 4) {
-      // Distant quiet double-peep with soft inflection
-      const base = randRange(2500, 3500);
-      this.playChirpNote(
-        ctx,
-        dest,
-        now,
-        0.09,
-        base,
-        base * 1.12,
-        base * 0.92,
+        distFilter,
+        now + randRange(0.15, 0.24),
+        0.095,
+        f * 0.96,
+        f * 1.18,
+        f * 1.0,
         vol * 0.82
       );
-      this.playChirpNote(
+    } else if (motif === 2) {
+      // Delicate 3-note Doel / Magpie-Robin distant phrase
+      const f = randRange(2200, 2900);
+      this.playOrganicTone(
         ctx,
-        dest,
-        now + randRange(0.15, 0.24),
-        0.11,
-        base * 1.04,
-        base * 0.9,
-        base * 0.82,
+        distFilter,
+        now,
+        0.13,
+        f * 0.88,
+        f * 1.12,
+        f * 1.06,
+        vol * 0.9
+      );
+      this.playOrganicTone(
+        ctx,
+        distFilter,
+        now + 0.18,
+        0.14,
+        f * 1.08,
+        f * 1.24,
+        f * 1.02,
+        vol
+      );
+      this.playOrganicTone(
+        ctx,
+        distFilter,
+        now + 0.37,
+        0.18,
+        f * 0.98,
+        f * 0.86,
+        f * 0.82,
         vol * 0.72
       );
-    } else {
-      // Airy fluttering sparrow chirp pair
-      const base = randRange(3200, 4300);
-      this.playChirpNote(
+    } else if (motif === 3) {
+      // Whisper-soft tiny descending leaf-warbler trill
+      const f = randRange(2900, 3650);
+      this.playOrganicTone(
         ctx,
-        dest,
+        distFilter,
         now,
-        0.06,
-        base * 1.08,
-        base * 0.88,
-        base * 0.96,
-        vol * 0.75,
-        34,
-        90
+        randRange(0.16, 0.23),
+        f * 1.06,
+        f * 0.96,
+        f * 0.84,
+        vol * 0.78,
+        randRange(22, 32),
+        randRange(55, 95)
       );
-      this.playChirpNote(
-        ctx,
-        dest,
-        now + randRange(0.09, 0.14),
-        0.07,
-        base * 1.02,
-        base * 1.18,
-        base * 0.94,
-        vol * 0.85
-      );
+    } else {
+      // Subtle 3-peep far-off kichir-michir murmur
+      const f = randRange(2500, 3200);
+      let t = now;
+      for (let i = 0; i < 3; i++) {
+        const d = randRange(0.065, 0.095);
+        const s = randRange(0.93, 1.1);
+        this.playOrganicTone(
+          ctx,
+          distFilter,
+          t,
+          d,
+          f * s * 0.92,
+          f * s * 1.13,
+          f * s * 0.95,
+          vol * randRange(0.65, 0.95)
+        );
+        t += d + randRange(0.07, 0.14);
+      }
     }
   }
 
-  private runSmallBirdCycle(sessionId: number): void {
+  private runDaySmallBirdCycle(sessionId: number): void {
     if (!this.natureEnabled || this.natureSessionId !== sessionId) return;
 
-    const pan = randRange(-0.82, 0.82);
-    this.triggerSmallBirdPhrase(pan, 1.0);
+    const pan = randRange(-0.8, 0.8);
+    this.triggerDaySmallBird(pan, 1.0);
 
-    // ~38% chance another distant small bird gently answers from the opposite side of the trees
-    if (Math.random() < 0.38) {
-      const replyPan = -pan * randRange(0.45, 0.95);
-      this.scheduleTimer(sessionId, randRange(420, 1250), () => {
-        this.triggerSmallBirdPhrase(replyPan, randRange(0.55, 0.85));
+    // Occasional soft distant answer from another tree (30% chance)
+    if (Math.random() < 0.3) {
+      this.scheduleTimer(sessionId, randRange(900, 2100), () => {
+        this.triggerDaySmallBird(-pan * randRange(0.5, 0.95), randRange(0.55, 0.8));
       });
     }
 
-    // Irregular natural spacing (sometimes brief quiet chatter, sometimes peaceful 5-7s silence)
-    const nextMs =
-      Math.random() < 0.25 ? randRange(1200, 2300) : randRange(2600, 6800);
+    // Peaceful unhurried gaps (7s to 20s) — never overcrowded or forced!
+    const nextMs = randRange(7000, 20000);
     this.scheduleTimer(sessionId, nextMs, () =>
-      this.runSmallBirdCycle(sessionId)
+      this.runDaySmallBirdCycle(sessionId)
     );
   }
 
   /**
-   * Occasional gentle distant larger bird calls ("ektu por por halka boro pakhi"):
-   * Wood-dove/Ghughu warm cooing, distant mellow cuckoo, or soft woodland oriole call.
+   * Lone distant village wood-dove ("ghughu") or mellow woodland bird call every ~24–52s.
    */
-  private triggerLargeBirdCall(): void {
-    if (!this.ctx || !this.birdBusInput) return;
+  private triggerDayLargeBird(volScale = 1): void {
+    if (!this.ctx || !this.ambientBusInput) return;
     const ctx = this.ctx;
     const now = ctx.currentTime + 0.05;
     const pan = randRange(-0.72, 0.72);
-    const dest = this.createBirdPanner(ctx, pan);
+    const dest = this.createAmbientPanner(ctx, pan);
 
-    // Extra soft distance lowpass so larger bird feels naturally far out in the trees
     const distLp = ctx.createBiquadFilter();
     distLp.type = 'lowpass';
-    distLp.frequency.value = 1650;
+    distLp.frequency.value = 1350;
     distLp.connect(dest);
 
-    const species = Math.floor(Math.random() * 3);
-
-    if (species === 0) {
-      // Soft Wood-Dove / Ghughu coo: warm soothing "coo ... coo-COO-coo"
-      const base = randRange(415, 485);
-      const v = randRange(0.11, 0.16);
-      this.playChirpNote(
+    const species = Math.random();
+    if (species < 0.55) {
+      // Nostalgic Village Wood-Dove / Ghughu: velvety soft "coo ... coo-COO-coo"
+      const base = randRange(410, 465);
+      const v = randRange(0.055, 0.088) * volScale;
+      this.playOrganicTone(
         ctx,
         distLp,
         now,
-        0.34,
-        base * 0.94,
-        base * 1.04,
-        base * 0.96,
-        v * 0.85,
-        16,
-        6
-      );
-      this.playChirpNote(
-        ctx,
-        distLp,
-        now + 0.56,
-        0.24,
-        base * 0.96,
-        base * 1.12,
-        base * 1.02,
-        v,
-        18,
-        7
-      );
-      this.playChirpNote(
-        ctx,
-        distLp,
-        now + 0.86,
-        0.46,
-        base * 1.02,
+        0.38,
         base * 0.95,
-        base * 0.86,
-        v * 0.8,
+        base * 1.03,
+        base * 0.95,
+        v * 0.82,
         14,
+        4.5
+      );
+      this.playOrganicTone(
+        ctx,
+        distLp,
+        now + 0.62,
+        0.26,
+        base * 0.96,
+        base * 1.1,
+        base * 1.01,
+        v,
+        15,
         5
       );
-    } else if (species === 1) {
-      // Distant mellow cuckoo / hollow woodland two-note call
-      const hi = randRange(620, 710);
-      const lo = hi * randRange(0.76, 0.81);
-      const v = randRange(0.085, 0.13);
-      this.playChirpNote(
+      this.playOrganicTone(
         ctx,
         distLp,
-        now,
-        0.21,
-        hi * 0.97,
-        hi,
-        hi * 0.98,
-        v,
-        6,
-        3
-      );
-      this.playChirpNote(
-        ctx,
-        distLp,
-        now + 0.34,
-        0.3,
-        lo * 1.02,
-        lo,
-        lo * 0.96,
-        v * 0.88,
-        5,
-        3
+        now + 0.94,
+        0.52,
+        base * 1.01,
+        base * 0.94,
+        base * 0.86,
+        v * 0.78,
+        12,
+        4
       );
     } else {
-      // Soft distant woodland oriole / mellow 3-note breeze call
-      const base = randRange(860, 1020);
-      const v = randRange(0.065, 0.105);
-      this.playChirpNote(
+      // Soft far-away woodland cuckoo / kokil-like two-note hollow breeze call
+      const hi = randRange(590, 665);
+      const lo = hi * randRange(0.77, 0.81);
+      const v = randRange(0.042, 0.07) * volScale;
+      this.playOrganicTone(
         ctx,
         distLp,
         now,
-        0.19,
-        base * 0.92,
-        base * 1.16,
-        base * 1.08,
-        v * 0.9
+        0.24,
+        hi * 0.98,
+        hi,
+        hi * 0.97,
+        v,
+        5,
+        2.5
       );
-      this.playChirpNote(
+      this.playOrganicTone(
         ctx,
         distLp,
-        now + 0.24,
-        0.22,
-        base * 1.14,
-        base * 1.24,
-        base * 1.02,
-        v
-      );
-      this.playChirpNote(
-        ctx,
-        distLp,
-        now + 0.52,
-        0.32,
-        base * 1.0,
-        base * 0.88,
-        base * 0.82,
-        v * 0.78
+        now + 0.39,
+        0.34,
+        lo * 1.01,
+        lo,
+        lo * 0.95,
+        v * 0.85,
+        5,
+        2.5
       );
     }
   }
 
-  private runLargeBirdCycle(sessionId: number): void {
+  private runDayLargeBirdCycle(sessionId: number, volScale = 1): void {
     if (!this.natureEnabled || this.natureSessionId !== sessionId) return;
-
-    this.triggerLargeBirdCall();
-
-    // Unpredictable peaceful pauses between distant larger bird calls (10s to 24s)
-    const nextMs = randRange(10000, 24000);
+    this.triggerDayLargeBird(volScale);
+    const nextMs = randRange(24000, 52000);
     this.scheduleTimer(sessionId, nextMs, () =>
-      this.runLargeBirdCycle(sessionId)
+      this.runDayLargeBirdCycle(sessionId, volScale)
+    );
+  }
+
+  /**
+   * Authentic Village Night Cricket / Jhi-Jhi Poka stridulation:
+   * Plays a gentle 3–4 micro-pulse chirp ("chri-chri-chri"), repeats calmly for 2–5 beats,
+   * then pauses organically so two distant crickets drift naturally without looping.
+   */
+  private playCricketChirp(
+    ctx: AudioContext,
+    dest: AudioNode,
+    startTime: number,
+    carrierHz: number,
+    peakGain: number
+  ): void {
+    const pulses = Math.random() > 0.35 ? 4 : 3;
+    const pulseDur = 0.024;
+    const pulseGap = 0.019;
+    const totalDur = pulses * (pulseDur + pulseGap) + 0.04;
+
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(carrierHz, startTime);
+    osc.frequency.linearRampToValueAtTime(
+      carrierHz * 0.992,
+      startTime + totalDur
+    );
+
+    // Subtle warm harmonic gives organic insect wing-rubbing texture
+    const harm = ctx.createOscillator();
+    harm.type = 'sine';
+    harm.frequency.value = carrierHz * 1.5;
+    const harmGain = ctx.createGain();
+    harmGain.gain.value = 0.14;
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, startTime);
+
+    let t = startTime;
+    for (let i = 0; i < pulses; i++) {
+      const pGain = peakGain * (i === 0 ? 0.78 : i === pulses - 1 ? 0.72 : 1.0);
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.linearRampToValueAtTime(pGain, t + 0.006);
+      env.gain.linearRampToValueAtTime(0.0001, t + pulseDur);
+      t += pulseDur + pulseGap;
+    }
+
+    osc.connect(env);
+    harm.connect(harmGain);
+    harmGain.connect(env);
+    env.connect(dest);
+
+    osc.start(startTime);
+    harm.start(startTime);
+    osc.stop(startTime + totalDur + 0.03);
+    harm.stop(startTime + totalDur + 0.03);
+  }
+
+  private runNightCricketCycle(
+    sessionId: number,
+    panBase: number,
+    baseHz: number,
+    volScale: number
+  ): void {
+    if (
+      !this.natureEnabled ||
+      this.natureSessionId !== sessionId ||
+      !this.ctx ||
+      !this.ambientBusInput
+    ) {
+      return;
+    }
+
+    const ctx = this.ctx;
+    const pan = panBase + randRange(-0.14, 0.14);
+    const dest = this.createAmbientPanner(ctx, pan);
+
+    const cricketLp = ctx.createBiquadFilter();
+    cricketLp.type = 'lowpass';
+    cricketLp.frequency.value = 4700;
+    cricketLp.connect(dest);
+
+    // 2 to 5 gentle rhythmic chirps per phrase, then a natural quiet pause
+    const chirpCount = Math.floor(randRange(2, 5.9));
+    const cadence = randRange(0.58, 0.88);
+    const hz = baseHz * randRange(0.985, 1.015);
+    const vol = randRange(0.018, 0.032) * volScale;
+
+    let t = ctx.currentTime + 0.04;
+    for (let i = 0; i < chirpCount; i++) {
+      this.playCricketChirp(
+        ctx,
+        cricketLp,
+        t,
+        hz * randRange(0.996, 1.004),
+        vol * randRange(0.85, 1.08)
+      );
+      t += cadence * randRange(0.94, 1.06);
+    }
+
+    const phraseMs = chirpCount * cadence * 1000;
+    const restMs =
+      Math.random() < 0.35 ? randRange(2200, 5200) : randRange(6500, 16500);
+    this.scheduleTimer(sessionId, phraseMs + restMs, () =>
+      this.runNightCricketCycle(sessionId, panBase, baseHz, volScale)
+    );
+  }
+
+  /**
+   * Occasional gentle far-off village nighttime wildlife every ~25–58s:
+   * soft distant woodland owl ("hu... hu-huuu") or mellow distant pond frog.
+   */
+  private runNightWildlifeCycle(sessionId: number): void {
+    if (
+      !this.natureEnabled ||
+      this.natureSessionId !== sessionId ||
+      !this.ctx ||
+      !this.ambientBusInput
+    ) {
+      return;
+    }
+
+    const ctx = this.ctx;
+    const now = ctx.currentTime + 0.05;
+    const pan = randRange(-0.76, 0.76);
+    const dest = this.createAmbientPanner(ctx, pan);
+
+    const distLp = ctx.createBiquadFilter();
+    distLp.type = 'lowpass';
+    distLp.frequency.value = 1100;
+    distLp.connect(dest);
+
+    if (Math.random() < 0.55) {
+      // Soft far-away woodland owl: gentle hollow "hu ... huuu"
+      const f = randRange(340, 405);
+      const v = randRange(0.038, 0.062);
+      this.playOrganicTone(
+        ctx,
+        distLp,
+        now,
+        0.34,
+        f * 0.96,
+        f * 1.02,
+        f * 0.94,
+        v * 0.85,
+        6,
+        2.5
+      );
+      this.playOrganicTone(
+        ctx,
+        distLp,
+        now + 0.78,
+        0.62,
+        f * 1.0,
+        f * 0.93,
+        f * 0.84,
+        v,
+        5.5,
+        3
+      );
+    } else {
+      // Very gentle far-off village pond frog ("beng-er halka dak"): soft low woody trill
+      const f = randRange(230, 285);
+      const v = randRange(0.032, 0.052);
+      for (let i = 0; i < 2; i++) {
+        this.playOrganicTone(
+          ctx,
+          distLp,
+          now + i * randRange(0.68, 0.86),
+          0.22,
+          f * 0.92,
+          f * 1.18,
+          f * 1.04,
+          v * (i === 0 ? 1 : 0.82),
+          28,
+          14
+        );
+      }
+    }
+
+    this.scheduleTimer(sessionId, randRange(26000, 58000), () =>
+      this.runNightWildlifeCycle(sessionId)
     );
   }
 
@@ -691,10 +911,11 @@ class AmbientAudioEngine {
     const oldMaster = this.natureMasterGain;
     this.natureSources = [];
     this.natureMasterGain = null;
-    this.birdBusInput = null;
+    this.ambientBusInput = null;
     this.windSwellGain = null;
     this.leafShimmerGain = null;
     this.windFilter = null;
+    this.nightChorusGain = null;
 
     if (!oldMaster || !this.ctx) {
       for (const s of oldSources) {
@@ -708,7 +929,7 @@ class AmbientAudioEngine {
     }
 
     const now = this.ctx.currentTime;
-    const fadeSec = immediate ? 0.03 : 0.45;
+    const fadeSec = immediate ? 0.03 : 0.65;
     oldMaster.gain.cancelScheduledValues(now);
     oldMaster.gain.setValueAtTime(Math.max(oldMaster.gain.value, 0.0001), now);
     oldMaster.gain.linearRampToValueAtTime(0.0001, now + fadeSec);
@@ -727,15 +948,14 @@ class AmbientAudioEngine {
       } catch {
         // ignore
       }
-    }, Math.ceil(fadeSec * 1000) + 50);
+    }, Math.ceil(fadeSec * 1000) + 60);
   }
 
   /**
-   * Gentle, authentic real-book page-flip sound (~0.54s):
-   * - Soft dry fingertip paper-edge lift (smooth gradual fade-in, zero harsh click/slap)
-   * - Delicate airy sheet sweep across warm paper formants (1.2kHz–2.9kHz)
-   * - Whisper-soft cushioned paper-on-paper settle exhale (NO dull "thash" bass thump!)
-   * - Subtle organic pitch & duration variation so every turn feels alive.
+   * Slow, velvety, intimate real-book page-flip sound (~0.60s):
+   * - ZERO sharp burst or "rifle" crack (smooth 150ms fade-in, steep >2.1kHz roll-off!)
+   * - Warm matte cotton-paper air glide sweeping smoothly downward as the leaf settles
+   * - Delicate, natural ASMR-grade softness with subtle organic variation every flip.
    */
   public playPageFlip(): void {
     if (!this.flipEnabled) return;
@@ -743,88 +963,77 @@ class AmbientAudioEngine {
     if (!ctx) return;
 
     const now = ctx.currentTime;
-    const dur = randRange(0.51, 0.59);
-    const pitchVar = randRange(0.93, 1.07);
+    const dur = randRange(0.56, 0.64);
+    const pitchVar = randRange(0.94, 1.06);
     const sampleCount = Math.floor(ctx.sampleRate * dur);
 
-    // Synthesize fine natural cellulose paper friction noise (silky, airy, zero harsh transient)
+    // Pure velvety heavily-smoothed paper friction noise (NO raw white-noise derivative!)
     const buf = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
     const data = buf.getChannelData(0);
-    let p0 = 0;
-    let p1 = 0;
-    let p2 = 0;
-    let prev = 0;
+    let s1 = 0;
+    let s2 = 0;
+    let s3 = 0;
     for (let i = 0; i < sampleCount; i++) {
       const t = i / sampleCount;
 
-      // Three overlapping smooth paper phases:
-      // 1) Gentle thumb-lift rustle (0.00 -> 0.22)
-      const liftEnv =
-        t < 0.24 ? Math.pow(Math.sin((t / 0.24) * Math.PI), 1.5) * 0.42 : 0;
-      // 2) Main graceful slow sheet-through-air glide (0.08 -> 0.84)
-      const glideT = Math.max(0, Math.min(1, (t - 0.06) / 0.78));
-      const glideEnv = Math.pow(Math.sin(glideT * Math.PI), 1.65) * 0.82;
-      // 3) Feather-soft air-cushion kiss as page rests onto the stack (0.62 -> 1.00)
-      const kissT = Math.max(0, Math.min(1, (t - 0.62) / 0.38));
-      const kissEnv = Math.pow(Math.sin(kissT * Math.PI), 1.8) * 0.36;
-
-      // Subtle fine fiber flutter modulation (makes it sound like real paper, not steady white noise)
-      const flutter =
-        0.86 +
-        0.09 * Math.sin(t * 42.0 * pitchVar) +
-        0.05 * Math.sin(t * 97.0 + 1.1);
+      // Ultra-smooth slow bell envelope: gentle fingertip slide -> unhurried airy arc -> feather settle
+      const smoothBell = Math.pow(Math.sin(t * Math.PI), 1.85);
+      // Tiny soft double-wave breathes naturally like thin paper curving through air
+      const paperWave =
+        0.78 +
+        0.15 * Math.sin(t * Math.PI * 2.15 - 0.3) +
+        0.07 * Math.sin(t * 19.0 * pitchVar);
 
       const white = Math.random() * 2 - 1;
-      // Pink-tinted airy paper noise + subtle high-frequency crisp cellulose texture
-      p0 = 0.96 * p0 + white * 0.08;
-      p1 = 0.82 * p1 + white * 0.22;
-      p2 = 0.45 * p2 + white * 0.55;
-      const fiber = (white - prev) * 0.22;
-      prev = white;
+      // Triple-cascaded low-pass pink/velvet noise -> completely eliminates metallic/rifle harshness!
+      s1 = s1 * 0.88 + white * 0.12;
+      s2 = s2 * 0.76 + s1 * 0.24;
+      s3 = s3 * 0.58 + s2 * 0.42;
 
-      const paperGrain = p0 * 0.28 + p1 * 0.42 + p2 * 0.34 + fiber;
-      data[i] = paperGrain * (liftEnv + glideEnv + kissEnv) * flutter * 0.22;
+      data[i] = s3 * smoothBell * paperWave * 0.52;
     }
 
     const src = ctx.createBufferSource();
     src.buffer = buf;
 
-    // Remove muddy low-end completely (eliminates any "thash" slap!)
+    // Clean warm paper body (removes muddy bass thump AND harsh high hiss)
     const hp = ctx.createBiquadFilter();
     hp.type = 'highpass';
-    hp.frequency.value = 540 * pitchVar;
-    hp.Q.value = 0.6;
+    hp.frequency.value = 340 * pitchVar;
+    hp.Q.value = 0.65;
 
-    // Primary resonant paper-body sweep: lifts bright -> glides airy -> settles soft
+    // Slow smooth resonant air-formant sweep following the 0.64s page turn arc
     const bodyBp = ctx.createBiquadFilter();
     bodyBp.type = 'bandpass';
-    bodyBp.frequency.setValueAtTime(1650 * pitchVar, now);
-    bodyBp.frequency.exponentialRampToValueAtTime(2450 * pitchVar, now + dur * 0.36);
-    bodyBp.frequency.exponentialRampToValueAtTime(1180 * pitchVar, now + dur * 0.82);
-    bodyBp.frequency.exponentialRampToValueAtTime(920 * pitchVar, now + dur);
-    bodyBp.Q.value = 0.72;
+    bodyBp.frequency.setValueAtTime(1180 * pitchVar, now);
+    bodyBp.frequency.exponentialRampToValueAtTime(
+      1520 * pitchVar,
+      now + dur * 0.34
+    );
+    bodyBp.frequency.exponentialRampToValueAtTime(
+      760 * pitchVar,
+      now + dur * 0.78
+    );
+    bodyBp.frequency.exponentialRampToValueAtTime(540 * pitchVar, now + dur);
+    bodyBp.Q.value = 0.82;
 
-    // Delicate airy top-shimmer for authentic thin-paper rustle
-    const airShelf = ctx.createBiquadFilter();
-    airShelf.type = 'highshelf';
-    airShelf.frequency.value = 3200;
-    airShelf.gain.value = 2.5;
+    // Steep gentle lowpass guarantees silky warmth with ZERO harsh crackle
+    const warmLp = ctx.createBiquadFilter();
+    warmLp.type = 'lowpass';
+    warmLp.frequency.setValueAtTime(2200 * pitchVar, now);
+    warmLp.frequency.exponentialRampToValueAtTime(1450 * pitchVar, now + dur);
 
-    const smoothLp = ctx.createBiquadFilter();
-    smoothLp.type = 'lowpass';
-    smoothLp.frequency.value = 5800;
-
+    // Intimate, slow, quiet master envelope
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(0.46, now + 0.055);
-    gain.gain.setValueAtTime(0.46, now + dur * 0.74);
-    gain.gain.linearRampToValueAtTime(0.0001, now + dur);
+    gain.gain.linearRampToValueAtTime(0.24, now + dur * 0.26);
+    gain.gain.setValueAtTime(0.24, now + dur * 0.52);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
 
     src.connect(hp);
     hp.connect(bodyBp);
-    bodyBp.connect(airShelf);
-    airShelf.connect(smoothLp);
-    smoothLp.connect(gain);
+    bodyBp.connect(warmLp);
+    warmLp.connect(gain);
     gain.connect(ctx.destination);
     src.start(now);
   }

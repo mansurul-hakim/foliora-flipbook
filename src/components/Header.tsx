@@ -1,4 +1,7 @@
-import { BookOpen, Cloud, HardDrive, Plus } from 'lucide-react';
+/*!
+ * Foliora Flipbook — Copyright (c) 2026 Mansurul Hakim Shakib <mansurulhakim@gmail.com>
+ */
+import { BookOpen, Cloud, HardDrive, Info, Plus } from 'lucide-react';
 import type { GoogleDriveUser } from '../services/googleDriveSync';
 import type { ShelfTheme } from '../types/book';
 import { formatFileSize } from '../utils/format';
@@ -11,6 +14,7 @@ interface HeaderProps {
   pendingSyncCount: number;
   onThemeChange: (theme: ShelfTheme) => void;
   onDriveSyncClick: () => void;
+  onAboutClick: () => void;
   onAddBookClick: () => void;
 }
 
@@ -32,6 +36,7 @@ export function Header({
   pendingSyncCount,
   onThemeChange,
   onDriveSyncClick,
+  onAboutClick,
   onAddBookClick,
 }: HeaderProps) {
   return (
@@ -98,6 +103,17 @@ export function Header({
                   : 'Drive Synced'
                 : 'Drive Sync'}
             </span>
+          </button>
+
+          <button
+            id="btn-about-foliora"
+            type="button"
+            className="btn btn-ghost btn-icon header-info-btn"
+            title="About Foliora & Developer Info"
+            aria-label="About Foliora"
+            onClick={onAboutClick}
+          >
+            <Info size={16} />
           </button>
 
           <button

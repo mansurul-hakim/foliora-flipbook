@@ -1,8 +1,9 @@
+/*! Foliora Flipbook — Copyright (c) 2026 Mansurul Hakim Shakib <mansurulhakim@gmail.com> */
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
 import * as THREE from 'three';
-import { clamp } from '../utils/format';
+import { clamp, isMobileGpuDevice } from '../utils/format';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -374,9 +375,9 @@ export class PdfBookSession {
       if (this.isDisposed) return null;
 
       const baseViewport = page.getViewport({ scale: 1 });
-      const isMobileViewport = window.innerWidth < 760;
+      const isMobileHardware = isMobileGpuDevice();
       const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-      const maxCap = isMobileViewport ? 1640 : 1680;
+      const maxCap = isMobileHardware ? 1640 : 1680;
       const effectiveWidth = Math.min(
         this.targetWidth * Math.min(dpr, 1.15),
         maxCap
@@ -439,8 +440,8 @@ export class PdfBookSession {
       ctx.drawImage(paperTile, 0, 0, pageW, pageH);
       ctx.restore();
 
-      // Step 3: Subtle 2.4% reverse-side paper ink bleed-through on desktop (skipped on mobile for 2x faster turns!)
-      if (!isMobileViewport) {
+      // Step 3: Subtle 2.4% reverse-side paper ink bleed-through on desktop (skipped on mobile hardware for 2x faster turns!)
+      if (!isMobileHardware) {
         await this.drawReverseBleedThrough(ctx, pageW, pageH, pageNum);
       }
 

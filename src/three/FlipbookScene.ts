@@ -1,3 +1,4 @@
+/*! Foliora Flipbook — Copyright (c) 2026 Mansurul Hakim Shakib <mansurulhakim@gmail.com> */
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { ambientAudio } from '../services/ambientAudio';
@@ -11,7 +12,7 @@ import type {
   ReadingDirection,
   ShelfTheme,
 } from '../types/book';
-import { clamp } from '../utils/format';
+import { clamp, isMobileGpuDevice } from '../utils/format';
 import { AmbienceRig } from './ambienceRig';
 import {
   applyRgssSharpTextShader,
@@ -332,10 +333,7 @@ export class FlipbookScene {
     const width = Math.max(container.clientWidth, 320);
     const height = Math.max(container.clientHeight, 360);
     this.layoutMode = width < 760 ? 'single' : 'spread';
-    this.isMobileDevice =
-      width < 760 ||
-      (typeof navigator !== 'undefined' &&
-        /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent));
+    this.isMobileDevice = isMobileGpuDevice(width);
     this.sheetSegX = this.isMobileDevice ? 22 : 34;
     this.sheetSegY = this.isMobileDevice ? 6 : 12;
     this.restSegX = this.isMobileDevice ? 20 : 32;
@@ -362,8 +360,14 @@ export class FlipbookScene {
       alpha: false,
       powerPreference: 'default',
     });
+    // On mobile portrait (<760px) keep 2.5 DPR for crisp text; on mobile Desktop Mode (>=760px) cap to 1.5 so phone GPU stays fast; PC desktop stays untouched at 1.75
+    const maxPixelRatio = this.isMobileDevice
+      ? width < 760
+        ? 2.5
+        : 1.5
+      : 1.75;
     this.renderer.setPixelRatio(
-      Math.min(window.devicePixelRatio || 1, this.isMobileDevice ? 2.5 : 1.75)
+      Math.min(window.devicePixelRatio || 1, maxPixelRatio)
     );
     this.renderer.setSize(width, height);
     this.renderer.shadowMap.enabled = true;

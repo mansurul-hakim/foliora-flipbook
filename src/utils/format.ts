@@ -1,3 +1,8 @@
+/*!
+ * Foliora Flipbook — Formatting & Device Utilities
+ * Copyright (c) 2026 Mansurul Hakim Shakib <mansurulhakim@gmail.com>
+ */
+
 export function generateId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
@@ -55,4 +60,27 @@ export function formatRelativeDate(timestamp: number): string {
 
 export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
+}
+
+/**
+ * Detects mobile/tablet hardware even when the user enables "Desktop site" in a mobile browser
+ * (which spoofs viewport width to ~980px and hides "Mobile" from navigator.userAgent).
+ * Always returns `false` on desktop PCs and laptops with a fine mouse/trackpad pointer.
+ */
+export function isMobileGpuDevice(viewportWidth?: number): boolean {
+  if (typeof window === 'undefined') return false;
+  const w = viewportWidth ?? window.innerWidth;
+  if (w < 760) return true;
+  if (
+    typeof navigator !== 'undefined' &&
+    /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
+  ) {
+    return true;
+  }
+  if (typeof window.matchMedia === 'function') {
+    const hasCoarse = window.matchMedia('(pointer: coarse)').matches;
+    const hasFine = window.matchMedia('(any-pointer: fine)').matches;
+    if (hasCoarse && !hasFine) return true;
+  }
+  return false;
 }
