@@ -149,7 +149,7 @@ export class BookshelfScene {
     });
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.setPixelRatio(
-      Math.min(window.devicePixelRatio || 1, isMobileDevice ? 1.35 : 1.5)
+      Math.min(window.devicePixelRatio || 1, isMobileDevice ? 2.5 : 1.5)
     );
     this.renderer.setSize(width, height);
     this.renderer.shadowMap.enabled = true;
@@ -596,7 +596,7 @@ export class BookshelfScene {
     // Place sculpted 3D hardcover books on their wooden shelves
     const maxAnisotropy = Math.min(
       this.renderer.capabilities.getMaxAnisotropy(),
-      width < 760 ? 4 : 16
+      width < 760 ? 8 : 16
     );
 
     this.books.forEach((book, index) => {

@@ -376,7 +376,7 @@ export class PdfBookSession {
       const baseViewport = page.getViewport({ scale: 1 });
       const isMobileViewport = window.innerWidth < 760;
       const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-      const maxCap = isMobileViewport ? 1180 : 1680;
+      const maxCap = isMobileViewport ? 1640 : 1680;
       const effectiveWidth = Math.min(
         this.targetWidth * Math.min(dpr, 1.15),
         maxCap

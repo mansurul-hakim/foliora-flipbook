@@ -430,8 +430,8 @@ export function FlipbookReader({
         const isMobile = window.innerWidth < 760;
         const session = new PdfBookSession({
           maxCacheEntries: isMobile ? 5 : 8,
-          maxAnisotropy: isMobile ? 4 : 16,
-          targetWidth: isMobile ? 1140 : 1640,
+          maxAnisotropy: isMobile ? 8 : 16,
+          targetWidth: isMobile ? 1560 : 1640,
         });
         sessionRef.current = session;
         await session.load(blob);

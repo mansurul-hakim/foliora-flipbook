@@ -363,7 +363,7 @@ export class FlipbookScene {
       powerPreference: 'default',
     });
     this.renderer.setPixelRatio(
-      Math.min(window.devicePixelRatio || 1, this.isMobileDevice ? 1.5 : 1.75)
+      Math.min(window.devicePixelRatio || 1, this.isMobileDevice ? 2.5 : 1.75)
     );
     this.renderer.setSize(width, height);
     this.renderer.shadowMap.enabled = true;
