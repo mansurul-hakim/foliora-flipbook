@@ -8,6 +8,12 @@ import type {
   TocSource,
 } from '../types/book';
 import { clamp, cleanFileNameToTitle, generateId } from '../utils/format';
+import {
+  convertBijoyToUnicode,
+  isBijoyFontName,
+  looksLikeBijoyText,
+  repairBengaliUnicodeOrder,
+} from './bijoyConverter';
 import { generateModernCoverBlob } from './coverGenerator';
 
 // Bundle the worker locally via Vite `?url` so scanning works 100% offline.
@@ -41,13 +47,6 @@ function toAsciiDigits(input: string): string {
     .replace(/[\uFF10-\uFF19]/g, (c) => String(c.charCodeAt(0) - 0xff10));
 }
 
-/**
- * Normalizes extracted PDF Unicode text cleanly for Bengali, Indic, Arabic, CJK, and Latin:
- * - NFC normalization joins decomposed characters cleanly
- * - Preserves ZWNJ/ZWJ required by Bengali/Indic conjuncts
- * - Safely repairs orphaned visual-order Bengali pre-base vowel signs (ি, ে, ৈ) emitted
- *   before consonants in legacy PDFs without disturbing valid Unicode sequences
- */
 function stripControlChars(input: string): string {
   let out = '';
   for (let i = 0; i < input.length; i++) {
@@ -64,29 +63,30 @@ function stripControlChars(input: string): string {
   return out;
 }
 
-export function normalizeExtractedText(raw: string): string {
+/**
+ * Normalizes extracted PDF Unicode text cleanly for Bengali, Indic, Arabic/Urdu, CJK, and Latin:
+ * - Converts legacy Bijoy ANSI Bengali when detected
+ * - Normalizes Arabic Presentation Forms-A/B (\uFB50-\uFEFF) into standard Arabic letters
+ * - Preserves ZWNJ/ZWJ required by Bengali/Indic conjuncts
+ * - Repairs split two-part Bengali vowels & orphaned pre-base matras without disturbing valid Unicode
+ */
+export function normalizeExtractedText(raw: string, forceBijoy = false): string {
   if (!raw) return '';
 
-  // Strip stray null/control bytes while keeping ZWNJ (\u200C) and ZWJ (\u200D)
-  let text = stripControlChars(raw).normalize('NFC');
+  let text = stripControlChars(raw);
 
-  // Remove accidental spaces right before Bengali/Indic/Arabic combining marks or after hasanta
-  text = text
-    .replace(/\s+([\p{M}])/gu, '$1')
-    .replace(/(\u09CD|\u094D|\u0B4D|\u0C4D|\u0D4D)\s+/g, '$1');
+  // Convert legacy Bijoy ANSI Bengali into Unicode before Unicode normalization
+  if (forceBijoy || looksLikeBijoyText(text)) {
+    text = convertBijoyToUnicode(text);
+  }
 
-  // Rejoin split two-part Bengali vowel signs: ে + া -> ো, ে + ৗ -> ৌ
-  text = text.replace(/\u09C7\u09BE/g, '\u09CB').replace(/\u09C7\u09D7/g, '\u09CC');
-
-  // Safe visual-order repair for orphaned pre-base Bengali matras (ি, ে, ৈ) placed before a consonant cluster
-  // Only triggers when NOT already preceded by a Bengali consonant or hasanta (preserves valid Unicode 100%)
-  text = text.replace(
-    /(?<![\u0995-\u09B9\u09DC-\u09DF])(?<!\u09CD)(\u09BF|\u09C7|\u09C8)([\u0995-\u09B9\u09DC-\u09DF](?:\u09CD[\u0995-\u09B9\u09DC-\u09DF])*)/g,
-    '$2$1'
+  // Normalize ONLY Arabic Presentation Forms-A/B (common in Arabic/Quran/Urdu PDFs) into standard letters
+  text = text.replace(/[\uFB50-\uFDFF\uFE70-\uFEFF]+/g, (m) =>
+    m.normalize('NFKC')
   );
 
-  // Rejoin split two-part vowels formed after reordering (e.g. কন + ে + া -> কনো)
-  text = text.replace(/\u09C7\u09BE/g, '\u09CB').replace(/\u09C7\u09D7/g, '\u09CC');
+  // Repair Bengali/Indic nukta composition, combining spacing, split vowels, and orphaned pre-base matras
+  text = repairBengaliUnicodeOrder(text, false);
 
   return text.replace(/[ \t\u00A0]+/g, ' ').trim();
 }
@@ -236,11 +236,13 @@ async function extractNativeOutline(pdf: PDFDocumentProxy): Promise<TocItem[]> {
 
 const COMBINING_START_RE = /^[\p{M}\u200C\u200D]/u;
 const JOINER_END_RE = /[\u09CD\u094D\u0B4D\u0C4D\u0D4D\u200C\u200D]$/;
+const RTL_SCRIPT_RE = /[\u0590-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/;
 
 /**
- * Groups PDF.js text items on a page into visual lines ordered top-to-bottom
- * using physical horizontal gap detection so Bengali, Indic, Arabic, CJK, and Latin
- * words stay intact instead of shattering into space-separated syllables.
+ * Groups PDF.js text items on a page into visual lines ordered top-to-bottom while
+ * PRESERVING logical stream order inside words (critical so Bengali pre-base matras
+ * `ি`, `ে`, `ৈ`, reph `র্`, Devanagari conjuncts, and Arabic RTL letters are never
+ * scrambled by naive per-glyph X sorting!). Also detects & converts Bijoy ANSI fonts.
  */
 async function extractPageLines(
   pdf: PDFDocumentProxy,
@@ -250,6 +252,11 @@ async function extractPageLines(
   const textContent = await page.getTextContent();
   page.cleanup();
 
+  const styles = (textContent.styles ?? {}) as Record<
+    string,
+    { fontFamily?: string } | undefined
+  >;
+
   interface Fragment {
     str: string;
     x: number;
@@ -257,6 +264,7 @@ async function extractPageLines(
     y: number;
     fontSize: number;
     order: number;
+    isBijoy: boolean;
   }
 
   const fragments: Fragment[] = [];
@@ -264,10 +272,9 @@ async function extractPageLines(
 
   for (const rawItem of textContent.items) {
     if (!('str' in rawItem)) continue;
-    const str = rawItem.str;
-    if (!str) continue;
-    // Skip purely empty whitespace fragments that carry zero width
-    if (!str.trim() && (!rawItem.width || rawItem.width <= 0)) continue;
+    const rawStr = rawItem.str;
+    if (!rawStr) continue;
+    if (!rawStr.trim() && (!rawItem.width || rawItem.width <= 0)) continue;
 
     const tx = rawItem.transform;
     const fontSize = Math.hypot(tx[0], tx[1]) || Math.abs(tx[3]) || 10;
@@ -276,88 +283,156 @@ async function extractPageLines(
     const width =
       typeof rawItem.width === 'number' && rawItem.width > 0
         ? rawItem.width
-        : str.length * fontSize * 0.42;
+        : rawStr.length * fontSize * 0.42;
+
+    const fontName = 'fontName' in rawItem ? String(rawItem.fontName ?? '') : '';
+    const fontFamily = styles[fontName]?.fontFamily ?? '';
+    const isBijoy = isBijoyFontName(fontName) || isBijoyFontName(fontFamily);
 
     fragments.push({
-      str,
+      str: rawStr,
       x,
       endX: x + width,
       y,
       fontSize,
       order: order++,
+      isBijoy,
     });
   }
 
-  // Group into lines first by Y proximity, then order left-to-right within each line
-  fragments.sort((a, b) => {
-    const yTol = Math.max(3.5, Math.min(a.fontSize, b.fontSize) * 0.42);
-    if (Math.abs(b.y - a.y) > yTol) return b.y - a.y;
-    if (Math.abs(a.x - b.x) > 0.5) return a.x - b.x;
-    return a.order - b.order;
-  });
+  if (fragments.length === 0) return [];
 
-  interface MutableLine {
-    text: string;
-    fontSize: number;
+  // Step 1: Bucket fragments into horizontal lines by Y proximity while KEEPING stream order
+  interface LineBucket {
     y: number;
-    endX: number;
-    lastFontSize: number;
+    maxFontSize: number;
+    frags: Fragment[];
   }
-
-  const rawLines: MutableLine[] = [];
+  const buckets: LineBucket[] = [];
 
   for (const frag of fragments) {
-    const last = rawLines[rawLines.length - 1];
-    const yTol = Math.max(4, Math.min(frag.fontSize, last?.lastFontSize ?? frag.fontSize) * 0.48);
-
-    if (last && Math.abs(last.y - frag.y) <= yTol) {
-      const gap = frag.x - last.endX;
-      const spaceThreshold = Math.max(
-        1.4,
-        Math.min(last.lastFontSize, frag.fontSize) * 0.22
-      );
-
-      const alreadySeparated =
-        /\s$/.test(last.text) || /^\s/.test(frag.str);
-      const isCombiningOrConjunct =
-        COMBINING_START_RE.test(frag.str) || JOINER_END_RE.test(last.text);
-
-      if (!alreadySeparated && !isCombiningOrConjunct && gap > spaceThreshold) {
-        last.text += ' ' + frag.str;
-      } else {
-        last.text += frag.str;
+    let matched: LineBucket | null = null;
+    let bestDy = Infinity;
+    for (const b of buckets) {
+      const yTol = Math.max(4, Math.min(frag.fontSize, b.maxFontSize) * 0.48);
+      const dy = Math.abs(b.y - frag.y);
+      if (dy <= yTol && dy < bestDy) {
+        bestDy = dy;
+        matched = b;
       }
-
-      last.endX = Math.max(last.endX, frag.endX);
-      last.fontSize = Math.max(last.fontSize, frag.fontSize);
-      last.lastFontSize = frag.fontSize;
+    }
+    if (matched) {
+      matched.frags.push(frag);
+      matched.maxFontSize = Math.max(matched.maxFontSize, frag.fontSize);
     } else {
-      rawLines.push({
-        text: frag.str,
-        fontSize: frag.fontSize,
+      buckets.push({
         y: frag.y,
-        endX: frag.endX,
-        lastFontSize: frag.fontSize,
+        maxFontSize: frag.fontSize,
+        frags: [frag],
       });
     }
   }
 
-  return rawLines
-    .map((l) => ({
-      text: normalizeExtractedText(l.text),
-      fontSize: l.fontSize,
-      y: l.y,
-    }))
-    .filter((l) => l.text.length > 0);
+  // Sort lines top-to-bottom on the page
+  buckets.sort((a, b) => b.y - a.y);
+
+  const outputLines: TextLine[] = [];
+
+  for (const bucket of buckets) {
+    // Keep original stream order first to stitch contiguous intra-word runs without scrambling matras
+    bucket.frags.sort((a, b) => a.order - b.order);
+
+    interface TextRun {
+      text: string;
+      minX: number;
+      maxX: number;
+      fontSize: number;
+      lastFontSize: number;
+      order: number;
+      hasBijoy: boolean;
+    }
+
+    const runs: TextRun[] = [];
+    for (const frag of bucket.frags) {
+      const prev = runs[runs.length - 1];
+      const fragText = frag.isBijoy
+        ? convertBijoyToUnicode(frag.str)
+        : frag.str;
+
+      if (prev) {
+        const gap = frag.x - prev.maxX;
+        const backJump = prev.minX - frag.endX;
+        const isCombiningOrConjunct =
+          COMBINING_START_RE.test(fragText) || JOINER_END_RE.test(prev.text);
+        const sameColumnFlow =
+          isCombiningOrConjunct ||
+          (gap >= -frag.fontSize * 0.85 && gap <= frag.fontSize * 1.15 && backJump <= frag.fontSize * 0.75);
+
+        if (sameColumnFlow) {
+          const spaceThreshold = Math.max(
+            1.6,
+            Math.min(prev.lastFontSize, frag.fontSize) * 0.24
+          );
+          const alreadySeparated =
+            /\s$/.test(prev.text) || /^\s/.test(fragText);
+
+          if (!alreadySeparated && !isCombiningOrConjunct && gap > spaceThreshold) {
+            prev.text += ' ' + fragText;
+          } else {
+            prev.text += fragText;
+          }
+          prev.minX = Math.min(prev.minX, frag.x);
+          prev.maxX = Math.max(prev.maxX, frag.endX);
+          prev.fontSize = Math.max(prev.fontSize, frag.fontSize);
+          prev.lastFontSize = frag.fontSize;
+          prev.hasBijoy = prev.hasBijoy || frag.isBijoy;
+          continue;
+        }
+      }
+
+      runs.push({
+        text: fragText,
+        minX: frag.x,
+        maxX: frag.endX,
+        fontSize: frag.fontSize,
+        lastFontSize: frag.fontSize,
+        order: frag.order,
+        hasBijoy: frag.isBijoy,
+      });
+    }
+
+    // Order distinct separated runs on the line: Right-to-Left for Arabic/Urdu/Hebrew, Left-to-Right otherwise
+    const combinedRaw = runs.map((r) => r.text).join(' ');
+    const isRtlLine = RTL_SCRIPT_RE.test(combinedRaw);
+    if (runs.length > 1) {
+      runs.sort((a, b) =>
+        isRtlLine ? b.minX - a.minX : a.minX - b.minX
+      );
+    }
+
+    const joined = runs.map((r) => r.text.trim()).filter(Boolean).join(' ');
+    const allBijoy = runs.length > 0 && runs.every((r) => r.hasBijoy);
+    const normalized = normalizeExtractedText(joined, allBijoy);
+
+    if (normalized.length > 0) {
+      outputLines.push({
+        text: normalized,
+        fontSize: bucket.maxFontSize,
+        y: bucket.y,
+      });
+    }
+  }
+
+  return outputLines;
 }
 
-// Universal multilingual Contents headers (English, Bengali, Hindi, Arabic, CJK, European)
+// Universal multilingual Contents headers (English, Bengali, Hindi, Arabic/Urdu, CJK, European)
 const CONTENTS_HEADER_RE =
-  /^(table\s+of\s+contents|contents|index|সূচীপত্র|সূচিপত্র|বিষয়সূচি|বিষয়সূচী|বিষয়সূচি|বিষয়সূচী|অনুক্রমণিকা|विषय[\s-]?सूची|अनुक्रमणिका|فهرس|المحتويات|محتويات|目录|目錄|目次|목차|sommaire|table\s+des\s+matières|inhaltsverzeichnis|inhalt|índice|contenido|содержание|оглавление)$/i;
+  /^(table\s+of\s+contents|contents|index|সূচীপত্র|সূচিপত্র|বিষয়সূচি|বিষয়সূচী|বিষয়সূচি|বিষয়সূচী|অনুক্রমণিকা|विषय[\s-]?सूची|अनुक्रमणिका|فهرس|فهرست|المحتويات|محتويات|فهرس\s+المحتويات|فهرس\s+السور|目录|目錄|目次|목차|sommaire|table\s+des\s+matières|inhaltsverzeichnis|inhalt|índice|contenido|содержание|оглавление)$/i;
 
-// Universal multilingual chapter/section heading prefixes
+// Universal multilingual chapter/section/surah heading prefixes
 const CHAPTER_HEADING_RE =
-  /^(chapter|part|section|unit|lesson|module|appendix|prologue|epilogue|preface|foreword|introduction|conclusion|acknowledg(?:e)?ments|bibliography|references|অধ্যায়|অধ্যায়|পর্ব|খণ্ড|খন্ড|পরিচ্ছেদ|অনুচ্ছেদ|ভাগ|পাঠ|ভূমিকা|প্রস্তাবনা|মুখবন্ধ|প্রাককথন|উপসংহার|পরিশিষ্ট|উৎসর্গ|সূচনা|অবতরণিকা|अध्याय|भाग|खंड|प्रस्तावना|भूमिका|उपसंहार|الفصل|الباب|القسم|المقدمة|الخاتمة|chapitre|kapitel|capítulo|capitolo|глава|часть|第[\d০-৯一二三四五六七八九十百]+[章节回部篇])/iu;
+  /^(chapter|part|section|unit|lesson|module|appendix|prologue|epilogue|preface|foreword|introduction|conclusion|acknowledg(?:e)?ments|bibliography|references|অধ্যায়|অধ্যায়|প্রথম\s+অধ্যায়|দ্বিতীয়\s+অধ্যায়|তৃতীয়\s+অধ্যায়|পর্ব|খণ্ড|খন্ড|পরিচ্ছেদ|অনুচ্ছেদ|ভাগ|পাঠ|ভূমিকা|প্রস্তাবনা|মুখবন্ধ|প্রাককথন|উপসংহার|পরিশিষ্ট|উৎসর্গ|সূচনা|অবতরণিকা|अध्याय|भाग|खंड|प्रस्तावना|भूमिका|उपसंहार|سورة|سُورَة|الجزء|جُزْء|الفصل|الباب|القسم|المقدمة|الخاتمة|باب|فصل|مقدمہ|chapitre|kapitel|capítulo|capitolo|глава|часть|第[\d০-৯一二三四五六七八九十百]+[章节回部篇]|제\s*\d+\s*[장절편])/iu;
 
 // Matches numbered headings in ASCII, Bengali (০-৯), Devanagari, Arabic-Indic, or Roman numerals
 const NUMBERED_HEADING_RE =
@@ -371,8 +446,62 @@ const PURE_NUMBER_RE =
   /^[\d\u09E6-\u09EF\u0966-\u096F\u0660-\u0669\u06F0-\u06F9\s\-–—]+$/u;
 
 /**
+ * Detects garbled PDF headings caused by broken `ToUnicode` CMaps, Private Use Area glyphs,
+ * corrupted Bengali/Indic vowel-sign soup, or unconverted legacy ASCII mojibake.
+ */
+function isGarbledLegacyHeading(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return true;
+
+  // Reject Unicode replacement characters (\uFFFD) or Private Use Area glyphs (\uE000-\uF8FF)
+  if (/[\uFFFD\uE000-\uF8FF]/.test(trimmed)) return true;
+
+  const hasBengali = /[\u0980-\u09FF]/.test(trimmed);
+  const hasIndic = /[\u0900-\u0DFF]/.test(trimmed);
+  if (hasIndic) {
+    // Reject impossible broken Bengali/Indic sequences from corrupted font ToUnicode tables:
+    // e.g. double virama (্্), trailing standalone virama, or 3+ consecutive vowel/combining marks
+    if (/(\u09CD\u09CD|\u094D\u094D)/.test(trimmed)) return true;
+    if (/[\u09BE-\u09CC]{3,}|[\u093E-\u094C]{3,}/.test(trimmed)) return true;
+    if (hasBengali) {
+      const bnConsonants = (trimmed.match(/[\u0985-\u09B9\u09DC-\u09DF]/g) ?? []).length;
+      const bnMarks = (trimmed.match(/[\u09BE-\u09CD\u0981-\u0983]/g) ?? []).length;
+      // Healthy Bengali text always has more base letters than vowel/virama marks
+      if (bnMarks >= 3 && bnConsonants === 0) return true;
+      if (bnMarks >= 4 && bnMarks > bnConsonants * 1.45) return true;
+    }
+    return false;
+  }
+
+  // Valid Arabic, Cyrillic, CJK, Hangul, Greek are not ASCII mojibake
+  if (/[\u0600-\u06FF\u0400-\u04FF\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF\u0370-\u03FF]/.test(trimmed)) {
+    return false;
+  }
+
+  // Legacy ASCII-encoded non-Unicode PDFs mix syntax punctuation (<, >, {, }, |, \, ?, ^, `, ~) inside words
+  const mojibakeSymbols = (trimmed.match(/[<>{}|\\^`~]/g) ?? []).length;
+  if (mojibakeSymbols >= 2) return true;
+  const weirdInternalPunct = (trimmed.match(/[A-Za-z][?"'\\|<>{}][A-Za-z]/g) ?? []).length;
+  if (weirdInternalPunct >= 1) return true;
+  const nonSpace = trimmed.replace(/\s+/g, '');
+  const symCount = (nonSpace.match(/[^A-Za-z0-9.,:;()'"&/\-–—]/g) ?? []).length;
+  if (nonSpace.length >= 6 && symCount / nonSpace.length > 0.16) return true;
+
+  const tokens = trimmed.split(/\s+/);
+  let gibberishTokens = 0;
+  for (const tok of tokens) {
+    if (/[a-z][A-Z][a-z]/.test(tok) && !/^(Mc|Mac|iOS|iPhone|eBook|JavaScript|TypeScript|GitHub)/.test(tok)) {
+      gibberishTokens++;
+    } else if (/[A-Za-z]\d[A-Za-z]/.test(tok) || /\d[A-Za-z]{2,}\d/.test(tok)) {
+      gibberishTokens++;
+    }
+  }
+  return tokens.length >= 2 && gibberishTokens / tokens.length >= 0.4;
+}
+
+/**
  * Universal fallback heuristic TOC scanner for any language when a PDF lacks embedded bookmarks:
- * 1) Detects printed Contents pages in early pages (supports Bengali/Unicode page numbers).
+ * 1) Detects printed Contents pages in early pages (supports Bengali/Arabic/Devanagari/ASCII numerals).
  * 2) Scans page headings using multilingual chapter patterns + language-agnostic font-size outliers.
  */
 async function extractHeuristicToc(
@@ -407,6 +536,7 @@ async function extractHeuristicToc(
         if (
           rawTitle.length >= 2 &&
           !PURE_NUMBER_RE.test(rawTitle) &&
+          !isGarbledLegacyHeading(rawTitle) &&
           Number.isFinite(targetPage) &&
           targetPage >= 1 &&
           targetPage <= numPages
@@ -463,35 +593,6 @@ async function extractHeuristicToc(
       : 11;
   const headingThreshold = Math.max(medianFont * 1.28, medianFont + 2.6);
 
-function isGarbledLegacyHeading(text: string): boolean {
-  const trimmed = text.trim();
-  if (!trimmed) return true;
-  // Valid Unicode non-Latin scripts (Bengali, Devanagari, Arabic, CJK, Cyrillic, Greek) are never ASCII mojibake
-  if (/[\u0900-\u0DFF\u0600-\u06FF\u0400-\u04FF\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF]/.test(trimmed)) {
-    return false;
-  }
-  // Legacy Bijoy/Sutonny ASCII-encoded PDFs mix syntax punctuation (<, >, {, }, |, \, ?, ^, `, ~) inside words
-  const mojibakeSymbols = (trimmed.match(/[<>{}|\\^`~]/g) ?? []).length;
-  if (mojibakeSymbols >= 2) return true;
-  const weirdInternalPunct = (trimmed.match(/[A-Za-z][?"'\\|<>{}][A-Za-z]/g) ?? []).length;
-  if (weirdInternalPunct >= 1) return true;
-  // High ratio of non-alphanumeric symbol characters in an ASCII-only heading signals broken glyph mapping
-  const nonSpace = trimmed.replace(/\s+/g, '');
-  const symCount = (nonSpace.match(/[^A-Za-z0-9.,:;()'"&/\-–—]/g) ?? []).length;
-  if (nonSpace.length >= 6 && symCount / nonSpace.length > 0.16) return true;
-  // Mixed random camel/digit gibberish tokens (e.g. "ttElml", "qfuryInrr", "?II1{", "d0<|\El")
-  const tokens = trimmed.split(/\s+/);
-  let gibberishTokens = 0;
-  for (const tok of tokens) {
-    if (/[a-z][A-Z][a-z]/.test(tok) && !/^(Mc|Mac|iOS|iPhone|eBook|JavaScript|TypeScript|GitHub)/.test(tok)) {
-      gibberishTokens++;
-    } else if (/[A-Za-z]\d[A-Za-z]/.test(tok) || /\d[A-Za-z]{2,}\d/.test(tok)) {
-      gibberishTokens++;
-    }
-  }
-  return tokens.length >= 2 && gibberishTokens / tokens.length >= 0.4;
-}
-
   const headings: TocItem[] = [];
   for (const { page, lines } of pageTopLines) {
     if (page === 1 && numPages > 3) continue; // Page 1 is normally the cover
@@ -512,7 +613,7 @@ function isGarbledLegacyHeading(text: string): boolean {
         let combinedTitle = text;
         // Combine standalone labels like "অধ্যায় ১" / "Chapter 1" with their subtitle on the next line
         if (
-          /^((chapter|part|section|unit|অধ্যায়|অধ্যায়|পর্ব|খণ্ড|খন্ড|পরিচ্ছেদ|अध्याय|الفصل)\s+[\d\u09E6-\u09EF\u0966-\u096F\u0660-\u0669IVXLCM]+)$/iu.test(
+          /^((chapter|part|section|unit|অধ্যায়|অধ্যায়|পর্ব|খণ্ড|খন্ড|পরিচ্ছেদ|अध्याय|الفصل|سورة|الباب)\s+[\d\u09E6-\u09EF\u0966-\u096F\u0660-\u0669IVXLCM]+)$/iu.test(
             text
           ) &&
           lines[i + 1] &&
@@ -584,13 +685,17 @@ export async function scanPdfFile(
         const candidate = normalizeExtractedText(info.Title);
         if (
           candidate.length > 1 &&
+          !isGarbledLegacyHeading(candidate) &&
           !/^(microsoft word|untitled|document\d*)$/i.test(candidate)
         ) {
           metaTitle = candidate;
         }
       }
       if (info && typeof info.Author === 'string') {
-        metaAuthor = normalizeExtractedText(info.Author);
+        const candidateAuthor = normalizeExtractedText(info.Author);
+        if (candidateAuthor && !isGarbledLegacyHeading(candidateAuthor)) {
+          metaAuthor = candidateAuthor;
+        }
       }
     } catch {
       // Metadata optional

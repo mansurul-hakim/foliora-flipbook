@@ -59,7 +59,10 @@ function BookShelfCard({ book, onSelect, onDelete }: BookShelfCardProps) {
               </span>
             </div>
           )}
-          <div className="book-spine-groove" aria-hidden="true" />
+          <div
+            className={`book-spine-groove ${book.readingDirection === 'rtl' ? 'rtl' : ''}`}
+            aria-hidden="true"
+          />
           <span className="book-page-badge">
             {book.lastPage > 1
               ? `p.${book.lastPage}/${book.pageCount}`

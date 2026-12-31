@@ -675,6 +675,8 @@ export class BookshelfScene {
     const boardOverhang = 0.044;
     const pagesDepth = Math.max(0.052, bookDepth - coverBoardThick * 2);
     const palette = pickBookBindingPalette(book.id + book.title);
+    const isRtl = book.readingDirection === 'rtl';
+    const spineSign = isRtl ? 1 : -1; // -1 = left spine (LTR), +1 = right spine (RTL / Quran)
 
     const root = new THREE.Group();
     const basePos = new THREE.Vector3(
@@ -682,8 +684,9 @@ export class BookshelfScene {
       shelfSurfaceY + bookH / 2 + 0.004,
       0.22
     );
-    // Natural 3/4 gallery angle showing both crisp cover design & thick/thin sculpted spine
-    const baseRotY = -0.22 + ((Math.abs(idHash) % 5) - 2) * 0.016;
+    // Natural 3/4 gallery angle showing the binding spine cleanly (left spine for LTR, right spine for RTL!)
+    const baseRotY =
+      (isRtl ? 0.22 : -0.22) + ((Math.abs(idHash) % 5) - 2) * 0.016;
     root.position.copy(basePos);
     root.rotation.y = baseRotY;
 
@@ -698,7 +701,7 @@ export class BookshelfScene {
     disposables.push(contactGeo, contactMat);
     const contactMesh = new THREE.Mesh(contactGeo, contactMat);
     contactMesh.rotation.x = -Math.PI / 2;
-    contactMesh.position.set(0.04, -bookH / 2 + 0.002, 0.02);
+    contactMesh.position.set(isRtl ? -0.04 : 0.04, -bookH / 2 + 0.002, 0.02);
     root.add(contactMesh);
 
     // 1. Recessed Cream Page Block Core (inset inside overhanging hardcover boards!)
@@ -718,19 +721,19 @@ export class BookshelfScene {
     disposables.push(pagesGeo, pageEdgeMat, innerPageMat);
 
     const pagesMesh = new THREE.Mesh(pagesGeo, [
-      pageEdgeMat, // +x fore-edge
-      pageEdgeMat, // -x spine side
+      pageEdgeMat, // +x edge
+      pageEdgeMat, // -x edge
       pageEdgeMat, // +y top edge
       pageEdgeMat, // -y bottom edge
       innerPageMat, // +z interior front page
       innerPageMat, // -z
     ]);
-    pagesMesh.position.set(-boardOverhang * 0.25, 0, 0);
+    pagesMesh.position.set(spineSign * boardOverhang * 0.25, 0, 0);
     pagesMesh.castShadow = true;
     pagesMesh.receiveShadow = true;
     root.add(pagesMesh);
 
-    // 2. Woven Striped Cloth Headband at the top of the spine recess
+    // 2. Woven Striped Cloth Headband at the top of the spine recess (left for LTR, right for RTL)
     const headbandTex = createHeadbandTexture(palette.bg);
     const headbandGeo = new THREE.CylinderGeometry(
       pagesDepth * 0.52,
@@ -739,7 +742,7 @@ export class BookshelfScene {
       16,
       1,
       true,
-      Math.PI,
+      isRtl ? 0 : Math.PI,
       Math.PI
     );
     const headbandMat = new THREE.MeshStandardMaterial({
@@ -750,7 +753,11 @@ export class BookshelfScene {
     });
     disposables.push(headbandTex, headbandGeo, headbandMat);
     const headbandMesh = new THREE.Mesh(headbandGeo, headbandMat);
-    headbandMesh.position.set(-bookW / 2 + 0.01, pagesH / 2 - 0.008, 0);
+    headbandMesh.position.set(
+      spineSign * (bookW / 2 - 0.01),
+      pagesH / 2 - 0.008,
+      0
+    );
     root.add(headbandMesh);
 
     // 3. Cloth-Bumped Back Hardcover Board
@@ -770,7 +777,7 @@ export class BookshelfScene {
     backBoard.receiveShadow = true;
     root.add(backBoard);
 
-    // 4. Sculpted Rounded Cylindrical Spine wrapping the left binding seamlessly!
+    // 4. Sculpted Rounded Cylindrical Spine wrapping the binding seamlessly (left for LTR, right for RTL!)
     const spineTex = createBookSpineTexture(book.title, palette);
     spineTex.anisotropy = maxAnisotropy;
     const spineRadius = bookDepth / 2;
@@ -781,7 +788,7 @@ export class BookshelfScene {
       20,
       1,
       false,
-      Math.PI,
+      isRtl ? 0 : Math.PI,
       Math.PI
     );
     const spineMat = new THREE.MeshStandardMaterial({
@@ -797,15 +804,15 @@ export class BookshelfScene {
     const spineMesh = new THREE.Mesh(spineGeo, spineMat);
     // Slightly compress horizontal curvature for an authentic classic book spine profile
     spineMesh.scale.set(0.62, 1, 1);
-    spineMesh.position.set(-bookW / 2, 0, 0);
+    spineMesh.position.set(spineSign * (bookW / 2), 0, 0);
     spineMesh.castShadow = true;
     spineMesh.receiveShadow = true;
     root.add(spineMesh);
 
-    // 5. Front Hardcover Pivot (hinged at the left spine so it swings open smoothly!)
+    // 5. Front Hardcover Pivot (hinged at the left spine for LTR, right spine for RTL!)
     const frontCoverPivot = new THREE.Group();
     frontCoverPivot.position.set(
-      -bookW / 2,
+      spineSign * (bookW / 2),
       0,
       pagesDepth / 2 + coverBoardThick / 2
     );
@@ -844,7 +851,7 @@ export class BookshelfScene {
       frontFaceMat, // +z front cover (molat)
       insideCoverMat, // -z inside endpaper
     ]);
-    frontBoard.position.set(bookW / 2, 0, 0);
+    frontBoard.position.set(-spineSign * (bookW / 2), 0, 0);
     frontBoard.castShadow = true;
     frontBoard.receiveShadow = true;
     frontBoard.userData.bookId = book.id;
@@ -1088,14 +1095,15 @@ export class BookshelfScene {
       }
 
       const h = easeOutCubic(entry.currentHover);
+      const isRtl = entry.book.readingDirection === 'rtl';
       entry.root.position.set(
         entry.basePos.x,
         entry.basePos.y + h * 0.12,
         entry.basePos.z + h * 0.5
       );
-      entry.root.rotation.y = entry.baseRotY + h * 0.22;
+      entry.root.rotation.y = entry.baseRotY + (isRtl ? -h * 0.22 : h * 0.22);
       entry.root.rotation.x = -h * 0.045;
-      entry.frontCoverPivot.rotation.y = -h * 0.085;
+      entry.frontCoverPivot.rotation.y = isRtl ? h * 0.085 : -h * 0.085;
     }
 
     // Silky, continuous 3D Book Pull-Out, Center Glide & Hardcover Opening Animation
@@ -1107,8 +1115,9 @@ export class BookshelfScene {
       const zoomPushT = easeInOutCubic(clamp((p - 0.65) / 0.35, 0, 1));
 
       const entry = this.openingEntry;
+      const isRtl = entry.book.readingDirection === 'rtl';
       // Gentle forward arc off the wooden shelf, then glide smoothly straight toward reader center
-      const centerTargetX = 0.34 * coverT;
+      const centerTargetX = (isRtl ? -0.34 : 0.34) * coverT;
       const centerTargetY = this.baseLookY - this.scrollY - 0.04;
       const centerTargetZ = this.camera.position.z - 2.65 + zoomPushT * 0.42;
       const arcLiftZ = Math.sin(glideT * Math.PI) * 0.35;
@@ -1135,7 +1144,7 @@ export class BookshelfScene {
 
       entry.frontCoverPivot.rotation.y = THREE.MathUtils.lerp(
         this.openingStartCoverRotY,
-        -Math.PI * 0.92,
+        isRtl ? Math.PI * 0.92 : -Math.PI * 0.92,
         coverT
       );
 

@@ -391,7 +391,7 @@ export function BookUploadModal({
               <div className="review-grid">
                 <div className="cover-preview-col">
                   <div
-                    className="cover-preview-frame"
+                    className={`cover-preview-frame ${readingDirection === 'rtl' ? 'rtl' : ''}`}
                     style={{
                       opacity: isUpdatingCover ? 0.68 : 1,
                       transition: 'opacity 150ms ease',
@@ -406,7 +406,9 @@ export function BookUploadModal({
                         </span>
                       </div>
                     )}
-                    <div className="book-spine-groove" />
+                    <div
+                      className={`book-spine-groove ${readingDirection === 'rtl' ? 'rtl' : ''}`}
+                    />
                   </div>
 
                   <div

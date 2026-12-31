@@ -305,7 +305,7 @@ export function App() {
                     id="input-owner-name"
                     type="text"
                     className="text-input owner-name-input"
-                    placeholder="Your name (e.g. Mansur)…"
+                    placeholder="Your name (e.g. Mansurul Hakim)…"
                     maxLength={32}
                     autoFocus
                     value={nameDraft}
